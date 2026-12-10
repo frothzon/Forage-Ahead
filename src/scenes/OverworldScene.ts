@@ -4350,19 +4350,21 @@ export class OverworldScene extends Phaser.Scene {
     const px = this.player.x;
     const py = this.player.y;
 
-    // Highest priority (3): Enemies (distance-pre-filtered to avoid full-world allocations)
-    for (let i = 0; i < this.enemies.length; i++) {
-      const e = this.enemies[i];
-      if (!e.active || e.isDead) continue;
-      const dx = e.x - px;
-      const dy = e.y - py;
-      if (dx * dx + dy * dy > maxCandRangeSq) continue;
-      candidates.push({
-        item: { kind: 'enemy', enemy: e, x: e.x, y: e.y, depth: e.depth },
-        x: e.x,
-        y: e.y,
-        priority: 3,
-      });
+    // Highest priority (3): Enemies (only target enemies when holding a weapon)
+    if (ITEMS[itemId]?.category === 'weapon') {
+      for (let i = 0; i < this.enemies.length; i++) {
+        const e = this.enemies[i];
+        if (!e.active || e.isDead) continue;
+        const dx = e.x - px;
+        const dy = e.y - py;
+        if (dx * dx + dy * dy > maxCandRangeSq) continue;
+        candidates.push({
+          item: { kind: 'enemy', enemy: e, x: e.x, y: e.y, depth: e.depth },
+          x: e.x,
+          y: e.y,
+          priority: 3,
+        });
+      }
     }
 
     // Medium priority (2): Resource nodes via spatial tile buckets (O(1) vs full-world scan) and animals

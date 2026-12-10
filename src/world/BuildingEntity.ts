@@ -161,11 +161,9 @@ export class BuildingEntity extends Phaser.GameObjects.Container {
   private collisionBox?: { offsetX: number; offsetY: number; halfW: number; halfH: number };
   private lockBadge?: Phaser.GameObjects.Graphics;
 
-  // Floating glowing craft preview + bar + radial gauge
+  // Floating glowing craft preview + radial gauge
   private craftGlow?: Phaser.GameObjects.Arc;
   private craftIcon?: Phaser.GameObjects.Image;
-  private craftBarBg?: Phaser.GameObjects.Rectangle;
-  private craftBarFill?: Phaser.GameObjects.Rectangle;
   private craftRadial?: Phaser.GameObjects.Sprite;
 
   constructor(
@@ -399,12 +397,10 @@ export class BuildingEntity extends Phaser.GameObjects.Container {
       this.mainSprite.setScale(this.mainSprite.scaleX || 1, (this.mainSprite.scaleY || 1) * 0.86);
     }
 
-    if (this.interactStation === 'furnace' || this.interactStation === 'anvil' || this.interactStation === 'bonfire') {
+    if (this.interactStation && this.interactStation !== 'chest') {
       this.craftGlow = scene.add.circle(0, -19, 8, 0xffe066, 0.45).setVisible(false);
       this.craftIcon = scene.add.image(0, -19, 'ui_icons/coin').setScale(0.8).setVisible(false);
-      this.craftBarBg = scene.add.rectangle(0, -10, 16, 2.5, 0x101824).setOrigin(0.5).setVisible(false);
-      this.craftBarFill = scene.add.rectangle(-7.5, -10, 0, 1.5, 0x7ae398).setOrigin(0, 0.5).setVisible(false);
-      const children: Phaser.GameObjects.GameObject[] = [this.craftGlow, this.craftIcon, this.craftBarBg, this.craftBarFill];
+      const children: Phaser.GameObjects.GameObject[] = [this.craftGlow, this.craftIcon];
       if (scene.textures.exists('sprout_ui/bars/stamina_circle_black')) {
         this.craftRadial = scene.add.sprite(10, -19, 'sprout_ui/bars/stamina_circle_black', 0).setScale(0.65).setVisible(false);
         children.push(this.craftRadial);
@@ -542,13 +538,11 @@ export class BuildingEntity extends Phaser.GameObjects.Container {
   }
 
   private syncCraftVisual(): void {
-    if (!this.craftGlow || !this.craftIcon || !this.craftBarBg || !this.craftBarFill) return;
+    if (!this.craftGlow || !this.craftIcon) return;
     const activeJob = this.craftQueue[0];
     if (!activeJob) {
       this.craftGlow.setVisible(false);
       this.craftIcon.setVisible(false);
-      this.craftBarBg.setVisible(false);
-      this.craftBarFill.setVisible(false);
       this.craftRadial?.setVisible(false);
       return;
     }
@@ -558,8 +552,6 @@ export class BuildingEntity extends Phaser.GameObjects.Container {
     }
     this.craftGlow.setVisible(true);
     this.craftIcon.setVisible(true);
-    this.craftBarBg.setVisible(true);
-    this.craftBarFill.setVisible(true);
     this.craftRadial?.setVisible(true);
   }
 
@@ -1176,14 +1168,13 @@ export class BuildingEntity extends Phaser.GameObjects.Container {
       const job = this.craftQueue[0];
       job.remainingMs -= dtMs;
 
-      if (this.craftGlow && this.craftIcon && this.craftBarFill) {
+      if (this.craftGlow && this.craftIcon) {
         const bobY = -19 + Math.sin(this.bobClockMs * 0.004) * 2.2;
         const pulse = 0.4 + 0.3 * Math.sin(this.bobClockMs * 0.006);
         const scalePulse = 0.92 + 0.16 * Math.sin(this.bobClockMs * 0.006);
         this.craftGlow.setPosition(0, bobY).setAlpha(pulse).setScale(scalePulse);
         this.craftIcon.setPosition(0, bobY);
         const pct = Math.max(0, Math.min(1, 1 - job.remainingMs / job.totalMs));
-        this.craftBarFill.width = Math.max(1, 15 * pct);
         if (this.craftRadial) {
           this.craftRadial.setFrame(Math.min(36, Math.max(0, Math.floor(pct * 36))));
         }
