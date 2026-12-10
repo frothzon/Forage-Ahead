@@ -82,12 +82,17 @@ export class Player extends Phaser.GameObjects.Container {
   private lastHeldFacing: Direction | null = null;
   private lastAnimReq = '';
   public fishingHold = false;
+  private static fishingTipCache = new Map<string, { dx: number; dy: number }>();
 
   public setFishingPose(active: boolean): void {
     this.fishingHold = active;
     if (active) {
       this.heldItemSprite.setVisible(false);
-      this.playHeroAnim('fishing_cast', true);
+      // Play fishing_cast once if not already in it; it naturally stops and holds on its last frame
+      const expectedKey = `hero_${gameState.heroClass}_fishing_cast_${this.facing}`;
+      if (this.currentAnimKey !== expectedKey) {
+        this.playHeroAnim('fishing_cast', true);
+      }
     } else {
       this.syncHeldItem();
       if (!this.isActionLocked) {
@@ -96,17 +101,85 @@ export class Player extends Phaser.GameObjects.Container {
     }
   }
 
-  /** Returns the world-space tip of the fishing pole in the hero's `fishing_cast` pose. */
+  /**
+   * Computes and caches the exact pixel coordinate of the fishing pole tip
+   * on the last frame of the current `fishing_cast` animation, in world space.
+   */
   public getFishingPoleTipWorldPos(): { x: number; y: number } {
-    switch (this.facing) {
-      case 'left':
-        return { x: this.x - 15, y: this.y - 10 };
-      case 'right':
-        return { x: this.x + 15, y: this.y - 10 };
-      case 'up':
-        return { x: this.x + 3, y: this.y - 20 };
-      default:
-        return { x: this.x + 4, y: this.y + 6 };
+    const animKey = `hero_${gameState.heroClass}_fishing_cast_${this.facing}`;
+    const cacheKey = `${animKey}:${this.facing}`;
+    let offset = Player.fishingTipCache.get(cacheKey);
+    if (!offset) {
+      offset = this.computeFishingPoleTipOffset(animKey);
+      Player.fishingTipCache.set(cacheKey, offset);
+    }
+    return {
+      x: this.x + this.sprite.x + offset.dx * this.sprite.scaleX,
+      y: this.y + this.sprite.y + offset.dy * this.sprite.scaleY,
+    };
+  }
+
+  private computeFishingPoleTipOffset(animKey: string): { dx: number; dy: number } {
+    const fallback: Record<Direction, { dx: number; dy: number }> = {
+      left: { dx: -15, dy: -4 },
+      right: { dx: 15, dy: -4 },
+      up: { dx: 3, dy: -16 },
+      down: { dx: 4, dy: 10 },
+    };
+    if (typeof document === 'undefined') return fallback[this.facing];
+    const anim = this.scene.anims.get(animKey);
+    const lastAnimFrame = anim?.frames?.[anim.frames.length - 1];
+    if (!lastAnimFrame) return fallback[this.facing];
+
+    const tex = this.scene.textures.get(lastAnimFrame.textureKey);
+    const frame = tex?.get(lastAnimFrame.textureFrame);
+    const srcImg = tex?.getSourceImage() as CanvasImageSource | null;
+    if (!frame || !srcImg || frame.cutWidth <= 0 || frame.cutHeight <= 0) {
+      return fallback[this.facing];
+    }
+
+    const w = frame.cutWidth;
+    const h = frame.cutHeight;
+    const canvas = document.createElement('canvas');
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    if (!ctx) return fallback[this.facing];
+
+    try {
+      ctx.clearRect(0, 0, w, h);
+      ctx.drawImage(srcImg, frame.cutX, frame.cutY, w, h, 0, 0, w, h);
+      const data = ctx.getImageData(0, 0, w, h).data;
+
+      let bestX = -1;
+      let bestY = -1;
+      let bestScore = -Infinity;
+
+      for (let y = 0; y < h; y++) {
+        for (let x = 0; x < w; x++) {
+          const a = data[(y * w + x) * 4 + 3];
+          if (a < 40) continue;
+          // Pole tip is the extreme pixel in the cast direction (biased toward top of pole)
+          let score = 0;
+          if (this.facing === 'right') score = x * 4 - y * 0.6;
+          else if (this.facing === 'left') score = -x * 4 - y * 0.6;
+          else if (this.facing === 'up') score = -y * 4;
+          else score = y * 4;
+          if (score > bestScore) {
+            bestScore = score;
+            bestX = x;
+            bestY = y;
+          }
+        }
+      }
+
+      if (bestX < 0) return fallback[this.facing];
+      return {
+        dx: bestX + 0.5 - w * this.sprite.originX,
+        dy: bestY + 0.5 - h * this.sprite.originY,
+      };
+    } catch {
+      return fallback[this.facing];
     }
   }
 
@@ -426,7 +499,7 @@ export class Player extends Phaser.GameObjects.Container {
       this.footstepTimerMs = 60;
       if (this.fishingHold) {
         this.heldItemSprite.setVisible(false);
-        this.playHeroAnim('fishing_cast');
+        // Do not restart fishing_cast once it has played; let it hold on its final frame
       } else {
         this.playHeroAnim('idle');
       }
