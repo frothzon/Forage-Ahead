@@ -12,12 +12,16 @@ const MAX_DIST = 11;
 interface ShoreChunk {
   cx: number;
   cy: number;
+  baseX: number;
+  baseY: number;
   shallowKey: string;
   innerFoamKey: string;
   outerFoamKey: string;
+  glintKey: string;
   shallowImg: Phaser.GameObjects.Image;
   innerFoamImg: Phaser.GameObjects.Image;
   outerFoamImg: Phaser.GameObjects.Image;
+  glintImg: Phaser.GameObjects.Image;
   phase: number;
 }
 
@@ -221,25 +225,31 @@ export class ShorelineSystem {
       const shallowKey = `_shore_sh_${cx}_${cy}`;
       const innerFoamKey = `_shore_fi_${cx}_${cy}`;
       const outerFoamKey = `_shore_fo_${cx}_${cy}`;
+      const glintKey = `_shore_gl_${cx}_${cy}`;
 
       if (this.scene.textures.exists(shallowKey)) this.scene.textures.remove(shallowKey);
       if (this.scene.textures.exists(innerFoamKey)) this.scene.textures.remove(innerFoamKey);
       if (this.scene.textures.exists(outerFoamKey)) this.scene.textures.remove(outerFoamKey);
+      if (this.scene.textures.exists(glintKey)) this.scene.textures.remove(glintKey);
 
       const shallowTex = this.scene.textures.createCanvas(shallowKey, TEX_PX, TEX_PX);
       const innerTex = this.scene.textures.createCanvas(innerFoamKey, TEX_PX, TEX_PX);
       const outerTex = this.scene.textures.createCanvas(outerFoamKey, TEX_PX, TEX_PX);
-      if (!shallowTex || !innerTex || !outerTex) continue;
+      const glintTex = this.scene.textures.createCanvas(glintKey, TEX_PX, TEX_PX);
+      if (!shallowTex || !innerTex || !outerTex || !glintTex) continue;
 
       const sCtx = shallowTex.getContext();
       const iCtx = innerTex.getContext();
       const oCtx = outerTex.getContext();
+      const gCtx = glintTex.getContext();
       const sImgData = sCtx.createImageData(TEX_PX, TEX_PX);
       const iImgData = iCtx.createImageData(TEX_PX, TEX_PX);
       const oImgData = oCtx.createImageData(TEX_PX, TEX_PX);
+      const gImgData = gCtx.createImageData(TEX_PX, TEX_PX);
       const sData = sImgData.data;
       const iData = iImgData.data;
       const oData = oImgData.data;
+      const gData = gImgData.data;
 
       for (let y = 0; y < TEX_PX; y++) {
         const rowOff = y * TEX_PX;
@@ -286,15 +296,29 @@ export class ShorelineSystem {
               oData[p4 + 3] = a;
             }
           }
+
+          // Specular light-reflection glints along the 2..6px wave slope
+          if (d >= 2 && d <= 6) {
+            const sparkle = Math.sin(x * 0.73 + y * 0.41) * Math.cos(x * 0.37 - y * 0.89);
+            if (sparkle > 0.72) {
+              const a = Math.round(((sparkle - 0.72) / 0.28) * 215);
+              gData[p4] = 255;
+              gData[p4 + 1] = 252;
+              gData[p4 + 2] = 235;
+              gData[p4 + 3] = a;
+            }
+          }
         }
       }
 
       sCtx.putImageData(sImgData, 0, 0);
       iCtx.putImageData(iImgData, 0, 0);
       oCtx.putImageData(oImgData, 0, 0);
+      gCtx.putImageData(gImgData, 0, 0);
       shallowTex.refresh();
       innerTex.refresh();
       outerTex.refresh();
+      glintTex.refresh();
 
       const worldX = cx * CHUNK_PX - PAD_PX;
       const worldY = cy * CHUNK_PX - PAD_PX;
@@ -302,16 +326,25 @@ export class ShorelineSystem {
       const shallowImg = this.scene.add.image(worldX, worldY, shallowKey).setOrigin(0, 0).setDepth(0.62);
       const outerFoamImg = this.scene.add.image(worldX, worldY, outerFoamKey).setOrigin(0, 0).setDepth(0.84);
       const innerFoamImg = this.scene.add.image(worldX, worldY, innerFoamKey).setOrigin(0, 0).setDepth(0.88);
+      const glintImg = this.scene.add
+        .image(worldX, worldY, glintKey)
+        .setOrigin(0, 0)
+        .setDepth(0.89)
+        .setBlendMode(Phaser.BlendModes.ADD);
 
       this.chunks.push({
         cx,
         cy,
+        baseX: worldX,
+        baseY: worldY,
         shallowKey,
         innerFoamKey,
         outerFoamKey,
+        glintKey,
         shallowImg,
         innerFoamImg,
         outerFoamImg,
+        glintImg,
         phase: cx * 1.1 + cy * 0.7,
       });
     }
@@ -322,34 +355,58 @@ export class ShorelineSystem {
     if (!camView) return;
 
     const tSec = this.scene.time.now * 0.001;
-    const waveSpeed = 1.75 + Math.min(1.2, wind.strength * 0.4);
-    const nightDim = 1 - Math.max(0, Math.min(1, nightFactor)) * 0.42;
+    // Low-frequency surf cadence so waves visibly wax and wane gently
+    const waveSpeed = 0.85 + Math.min(0.65, wind.strength * 0.25);
+    const nightClamped = Math.max(0, Math.min(1, nightFactor));
+    const nightDim = 1 - nightClamped * 0.42;
+    const glintTint = nightClamped > 0.45 ? 0x9ed8ff : 0xfff6d6;
 
     for (let i = 0; i < this.chunks.length; i++) {
       const ch = this.chunks[i];
-      const x0 = ch.cx * CHUNK_PX - PAD_PX;
-      const y0 = ch.cy * CHUNK_PX - PAD_PX;
       const vis =
-        x0 + TEX_PX >= camView.x - 32 &&
-        x0 <= camView.right + 32 &&
-        y0 + TEX_PX >= camView.y - 32 &&
-        y0 <= camView.bottom + 32;
+        ch.baseX + TEX_PX >= camView.x - 32 &&
+        ch.baseX <= camView.right + 32 &&
+        ch.baseY + TEX_PX >= camView.y - 32 &&
+        ch.baseY <= camView.bottom + 32;
 
       if (ch.shallowImg.visible !== vis) {
         ch.shallowImg.setVisible(vis);
         ch.innerFoamImg.setVisible(vis);
         ch.outerFoamImg.setVisible(vis);
+        ch.glintImg.setVisible(vis);
       }
       if (!vis) continue;
 
-      ch.shallowImg.setAlpha(nightDim);
+      // Low-frequency waxing/waning wave phases
+      const slowA = Math.sin(tSec * waveSpeed + ch.phase);
+      const slowB = Math.sin(tSec * waveSpeed * 0.63 + ch.phase * 1.7 + 1.2);
+      const outerPhase = Math.sin(tSec * waveSpeed + ch.phase + 1.65);
 
-      // Overlapping two-stage surf cycle: outer wave swells in, then inner beach foam crests
-      const innerWave = (Math.sin(tSec * waveSpeed + ch.phase) + 1) * 0.5;
-      const outerWave = (Math.sin(tSec * waveSpeed + ch.phase + 1.8) + 1) * 0.5;
+      const innerWave = (slowA + 1) * 0.5; // 0..1
+      const outerWave = (outerPhase + 1) * 0.5; // 0..1
 
-      ch.innerFoamImg.setAlpha((0.32 + innerWave * 0.62) * nightDim);
-      ch.outerFoamImg.setAlpha((0.14 + outerWave * 0.56) * nightDim);
+      // Gentle low-frequency wavy jiggle (sub-pixel to ~1.5px organic drift)
+      const jiggleX = slowA * 0.9 + slowB * 0.5;
+      const jiggleY = slowB * 0.9 - slowA * 0.45;
+
+      ch.shallowImg
+        .setPosition(ch.baseX + jiggleX * 0.45, ch.baseY + jiggleY * 0.45)
+        .setAlpha((0.88 + innerWave * 0.12) * nightDim);
+
+      ch.innerFoamImg
+        .setPosition(ch.baseX + jiggleX * 0.85, ch.baseY + jiggleY * 0.85)
+        .setAlpha((0.30 + innerWave * 0.64) * nightDim);
+
+      ch.outerFoamImg
+        .setPosition(ch.baseX - jiggleX * 1.15, ch.baseY - jiggleY * 1.15)
+        .setAlpha((0.12 + outerWave * 0.56) * nightDim);
+
+      // Specular light reflection peaks sharply as the wave shape swells and catches light
+      const reflectCrest = Math.pow((Math.sin(tSec * waveSpeed * 1.35 + ch.phase + 0.6) + 1) * 0.5, 2.6);
+      ch.glintImg
+        .setPosition(ch.baseX + jiggleX * 1.05, ch.baseY + jiggleY * 1.05)
+        .setTint(glintTint)
+        .setAlpha(reflectCrest * (nightClamped > 0.45 ? 0.42 : 0.68));
     }
   }
 
@@ -358,9 +415,11 @@ export class ShorelineSystem {
       ch.shallowImg.destroy();
       ch.innerFoamImg.destroy();
       ch.outerFoamImg.destroy();
+      ch.glintImg.destroy();
       if (this.scene.textures.exists(ch.shallowKey)) this.scene.textures.remove(ch.shallowKey);
       if (this.scene.textures.exists(ch.innerFoamKey)) this.scene.textures.remove(ch.innerFoamKey);
       if (this.scene.textures.exists(ch.outerFoamKey)) this.scene.textures.remove(ch.outerFoamKey);
+      if (this.scene.textures.exists(ch.glintKey)) this.scene.textures.remove(ch.glintKey);
     }
     this.chunks.length = 0;
   }
