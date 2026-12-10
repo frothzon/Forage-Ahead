@@ -21,6 +21,7 @@ export class DungeonChest {
   public sprite: Phaser.GameObjects.Sprite;
   public aura: Phaser.GameObjects.Ellipse;
   public label: Phaser.GameObjects.Text;
+  private sealCage?: Phaser.GameObjects.Image;
   private scene: Phaser.Scene;
   private title: string;
   private sparkleTimerMs = 0;
@@ -48,24 +49,32 @@ export class DungeonChest {
     });
 
     this.sprite = scene.add.sprite(this.x, this.y, 'objects/Chest_big', 0).setDepth(this.y);
-    if (this.locked) this.sprite.setTint(0x98a6b8);
+    if (this.locked) {
+      this.sprite.setTint(0x8b95a6);
+      if (scene.textures.exists('puzzle_seal_cage')) {
+        this.sealCage = scene.add
+          .image(this.x, this.y - 1, 'puzzle_seal_cage')
+          .setDepth(this.y + 1.5);
+      }
+    }
 
     this.label = scene.add
       .text(
         this.x,
         this.y - 15,
-        this.locked ? `${this.title} (Sealed)` : fmtKeyPrompt('E', this.title),
+        fmtKeyPrompt('E', this.title),
         {
           fontSize: '7px',
           fontStyle: 'bold',
-          color: this.locked ? '#cfd8e3' : '#ffe066',
+          color: '#ffe066',
           stroke: '#000',
           strokeThickness: 2,
           resolution: 4,
         },
       )
       .setOrigin(0.5)
-      .setDepth(7000);
+      .setDepth(7000)
+      .setVisible(!this.locked);
 
     this.bobTween = scene.tweens.add({
       targets: this.label,
@@ -81,8 +90,21 @@ export class DungeonChest {
     this.locked = false;
     if (nextTitle) this.title = nextTitle;
     this.sprite.clearTint();
+    if (this.sealCage) {
+      const cage = this.sealCage;
+      this.sealCage = undefined;
+      this.scene.tweens.add({
+        targets: cage,
+        alpha: 0,
+        scaleX: 1.3,
+        scaleY: 1.3,
+        duration: 240,
+        ease: 'Quad.Out',
+        onComplete: () => cage.destroy(),
+      });
+    }
     this.aura.setFillStyle(0xffd95a, 0.34);
-    this.label.setText(fmtKeyPrompt('E', this.title)).setColor('#7ef29d');
+    this.label.setText(fmtKeyPrompt('E', this.title)).setColor('#7ef29d').setVisible(true);
     spawnShockwaveRing(this.scene, this.x, this.y, 0xffd95a, 24, 300);
   }
 

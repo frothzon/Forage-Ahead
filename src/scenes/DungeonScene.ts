@@ -19,6 +19,7 @@ import { ITEMS } from '../data/items';
 import { COMBAT_XP_MULT, getVoidSpireXpMultiplier } from '../data/economy';
 import { ELITE_SPAWN_CHANCE, computeEliteStats, rollEliteDrops } from '../data/eliteLoot';
 import { DUNGEON_THEME_VISUALS } from '../data/dungeonTilesets';
+import { DUNGEON_PUZZLE_RIDDLES, ensureDungeonPuzzleTextures } from '../world/DungeonPuzzleArt';
 import { tryActivateGadget } from '../entities/GadgetHelper';
 import { getBlueprintsForMonster, tryUnlockBlueprintFromPool } from '../data/blueprints';
 import type { DungeonId } from '../data/islands';
@@ -242,8 +243,9 @@ interface WfcRoomRuntime {
     active: boolean;
   }>;
   pushBlocks: WfcPushBlock[];
-  sockets: Array<{ x: number; y: number; spr: Phaser.GameObjects.Arc; filled: boolean }>;
-  resetRune?: { x: number; y: number; spr: Phaser.GameObjects.Arc; label: Phaser.GameObjects.Text };
+  sockets: Array<{ x: number; y: number; spr: Phaser.GameObjects.Image; filled: boolean }>;
+  resetRune?: { x: number; y: number; spr: Phaser.GameObjects.Image; label?: Phaser.GameObjects.Text };
+  riddleTablet?: { x: number; y: number; text: string; spr: Phaser.GameObjects.Image };
   levers: Array<{ x: number; y: number; spr: Phaser.GameObjects.Image; pulled: boolean; label?: Phaser.GameObjects.Text }>;
   rubble: Array<{ x: number; y: number; spr: Phaser.GameObjects.Image; broken: boolean }>;
   kegs: Array<{
@@ -430,6 +432,7 @@ export class DungeonScene extends Phaser.Scene {
     this.torchPositions = [];
     this.torchEmberTimerMs = 0;
     this.swordTargeter.clear();
+    ensureDungeonPuzzleTextures(this);
 
     if (this.cfg.id === 'void_spire') {
       this.worldTilesW = ROOM_W;
@@ -1484,6 +1487,11 @@ export class DungeonScene extends Phaser.Scene {
             return true;
           }
         }
+        if (rm.riddleTablet && Math.hypot(rm.riddleTablet.x - this.player.x, rm.riddleTablet.y - this.player.y) <= 24) {
+          SFX.playUiClick();
+          this.hud.showToast(`“${rm.riddleTablet.text}”`);
+          return true;
+        }
         if (rm.resetRune && !rm.puzzleSolved && Math.hypot(rm.resetRune.x - this.player.x, rm.resetRune.y - this.player.y) <= 24) {
           for (const blk of rm.pushBlocks) {
             if (!blk.locked) {
@@ -2046,19 +2054,19 @@ export class DungeonScene extends Phaser.Scene {
     return { x: (ox + lx) * TILE_PX + 8, y: (oy + ly) * TILE_PX + 8 };
   }
 
-  private createRoomHint(rm: WfcRoomRuntime, text: string, color = '#cdeeff'): void {
+  private createRoomHint(rm: WfcRoomRuntime, _text: string, _color = '#cdeeff'): void {
+    // Zelda-style subtlety: never display floating overhead instruction banners.
+    // Instead, place a readable carved Stone Riddle Tablet near the room corner.
     rm.puzzleHint?.destroy();
-    rm.puzzleHint = this.add
-      .text(rm.cx, (rm.oy + 1.5) * TILE_PX, text, {
-        fontSize: '6.5px',
-        fontStyle: 'bold',
-        color,
-        stroke: '#000',
-        strokeThickness: 2,
-        resolution: 4,
-      })
-      .setOrigin(0.5)
-      .setDepth(6500);
+    rm.puzzleHint = undefined;
+    if (rm.riddleTablet) return;
+    const pk = rm.plan.puzzleKind;
+    const riddle = pk ? DUNGEON_PUZZLE_RIDDLES[pk] : undefined;
+    if (!riddle) return;
+    const pos = this.tileCenter(rm.ox, rm.oy, 2, 2);
+    this.add.ellipse(pos.x, pos.y + 6, 12, 5, 0x05040a, 0.35).setDepth(pos.y - 1);
+    const spr = this.add.image(pos.x, pos.y, 'puzzle_tablet').setDepth(pos.y);
+    rm.riddleTablet = { x: pos.x, y: pos.y, text: riddle, spr };
   }
 
   private createRoomTimerBar(rm: WfcRoomRuntime): void {
@@ -2181,18 +2189,17 @@ export class DungeonScene extends Phaser.Scene {
             ? [{ bx: 4, by: 3, sx: 11, sy: 3 }]
             : [{ bx: 5, by: 5, sx: 11, sy: 5 }];
       const isIce = pk === 'ice_slide_block';
-      const frame = 11 * 32 + 6;
       for (const pair of pairs) {
         const bPos = this.tileCenter(ox, oy, pair.bx, pair.by);
         const sPos = this.tileCenter(ox, oy, pair.sx, pair.sy);
         const sSpr = this.add
-          .circle(sPos.x, sPos.y, 7, isIce ? 0x74e5ff : 0xffe066, 0.2)
-          .setStrokeStyle(1.4, isIce ? 0x74e5ff : 0xffe066, 0.85)
+          .image(sPos.x, sPos.y, 'puzzle_socket')
+          .setTint(isIce ? 0x9ef0ff : 0xffffff)
           .setDepth(1.5);
         rm.sockets.push({ x: sPos.x, y: sPos.y, spr: sSpr, filled: false });
         const bSpr = this.add
-          .image(bPos.x, bPos.y, 'cuterpg/dungeon', frame)
-          .setTint(isIce ? 0x8be9ff : 0xc0c8d6)
+          .image(bPos.x, bPos.y, 'puzzle_block')
+          .setTint(isIce ? 0x9ef0ff : 0xffffff)
           .setDepth(bPos.y);
         rm.pushBlocks.push({
           x: bPos.x,
@@ -2207,20 +2214,9 @@ export class DungeonScene extends Phaser.Scene {
         });
       }
       const rPos = this.tileCenter(ox, oy, 3, 9);
-      const rSpr = this.add.circle(rPos.x, rPos.y, 6, 0x6ce5ff, 0.22).setStrokeStyle(1, 0x6ce5ff, 0.85).setDepth(1.5);
-      const rLbl = this.add
-        .text(rPos.x, rPos.y - 10, fmtKeyPrompt('E', 'Reset'), {
-          fontSize: '6px',
-          fontStyle: 'bold',
-          color: '#6ce5ff',
-          stroke: '#000',
-          strokeThickness: 2,
-          resolution: 4,
-        })
-        .setOrigin(0.5)
-        .setDepth(6500);
-      rm.resetRune = { x: rPos.x, y: rPos.y, spr: rSpr, label: rLbl };
-      this.createRoomHint(rm, isIce ? 'Slide Ice Block to Socket' : 'Push Block(s) into Socket', isIce ? '#74e5ff' : '#ffe066');
+      const rSpr = this.add.image(rPos.x, rPos.y, 'puzzle_lever_off').setDepth(rPos.y);
+      rm.resetRune = { x: rPos.x, y: rPos.y, spr: rSpr };
+      this.createRoomHint(rm, '', '');
       return;
     }
 
@@ -2973,7 +2969,7 @@ export class DungeonScene extends Phaser.Scene {
         blk.locked = true;
         blk.spr.setPosition(blk.x, blk.y).setTint(0x7ef29d).setDepth(blk.y);
         sock.filled = true;
-        sock.spr.setFillStyle(0x7ef29d, 0.45).setStrokeStyle(1.4, 0x7ef29d, 0.95);
+        sock.spr.setTint(0x7ef29d);
         SFX.playSwitch();
         spawnShockwaveRing(this, sock.x, sock.y, 0x7ef29d, 20, 240);
         return;
@@ -3830,6 +3826,10 @@ export class DungeonScene extends Phaser.Scene {
           }
           if (rm.levers.some((lv) => !lv.pulled && Math.hypot(lv.x - this.player.x, lv.y - this.player.y) <= 28)) {
             actHint = 'PULL';
+            break;
+          }
+          if (rm.riddleTablet && Math.hypot(rm.riddleTablet.x - this.player.x, rm.riddleTablet.y - this.player.y) <= 24) {
+            actHint = 'READ';
             break;
           }
           if (rm.resetRune && !rm.puzzleSolved && Math.hypot(rm.resetRune.x - this.player.x, rm.resetRune.y - this.player.y) <= 24) {

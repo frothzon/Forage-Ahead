@@ -187,9 +187,20 @@ export class BootScene extends Phaser.Scene {
   create(): void {
     registerAllAnimations(this);
     if (typeof window !== 'undefined') {
-      const testMode = new URLSearchParams(window.location.search).get('test');
+      const params = new URLSearchParams(window.location.search);
+      const testMode = params.get('test');
       if (testMode === 'houses') {
         this.scene.start('HouseTestScene');
+        return;
+      }
+      const dungeonParam = params.get('dungeon');
+      if (dungeonParam) {
+        if (dungeonParam === 'tutorial') {
+          this.scene.start('TutorialDungeonScene');
+        } else {
+          const floor = Math.max(1, Number(params.get('floor')) || 1);
+          this.scene.start('DungeonScene', { dungeonId: dungeonParam, floor });
+        }
         return;
       }
     }

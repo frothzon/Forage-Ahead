@@ -8,7 +8,7 @@ import {
 } from '../src/world/DungeonLayoutBuilder';
 import { DIR_EAST, DIR_NORTH, DIR_SOUTH, DIR_WEST } from '../src/world/WfcRoomGraph';
 import { detailDungeonRoom } from '../src/world/DungeonDetailer';
-import { DUNGEON_THEME_VISUALS } from '../src/data/dungeonTilesets';
+import { DUNGEON_THEME_VISUALS, type DungeonThemeKey } from '../src/data/dungeonTilesets';
 
 const EXIT_WALL_TO_BIT: Record<ExitWallDir, number> = {
   north: DIR_NORTH,
@@ -71,5 +71,56 @@ describe('DungeonSolvabilityHarness (320 seeded dungeons)', () => {
       expect(seenPuzzles.has(kind)).toBe(true);
     }
     expect(seenPuzzles.size).toBe(ALL_PUZZLE_KINDS.length);
+  });
+
+  it('generates and details full solvable dungeons across all 6 dungeon themes', () => {
+    const themeKeys = Object.keys(DUNGEON_THEME_VISUALS) as DungeonThemeKey[];
+    expect(themeKeys).toEqual([
+      'tutorial',
+      'skull_crypt',
+      'sunken_tomb',
+      'frost_cavern',
+      'infernal_sanctum',
+      'void_spire',
+    ]);
+
+    for (let tIdx = 0; tIdx < themeKeys.length; tIdx++) {
+      const themeKey = themeKeys[tIdx];
+      const theme = DUNGEON_THEME_VISUALS[themeKey];
+      expect(theme.floorFrames.length).toBeGreaterThan(0);
+      expect(theme.propPool.length).toBeGreaterThan(0);
+
+      for (let i = 0; i < 20; i++) {
+        const seed = 5000 + tIdx * 100 + i;
+        const targetRooms = 7 + (i % 4);
+        const layout = buildDungeonLayout(seed, targetRooms, targetRooms);
+
+        expect(layout.rooms.length).toBe(targetRooms);
+        expect(verifyDungeonSolvable(layout)).toBe(true);
+
+        for (const room of layout.rooms) {
+          const detail = detailDungeonRoom({
+            roomW: 16,
+            roomH: 12,
+            mask: room.mask,
+            role: room.role,
+            exitWall: room.exitWall,
+            theme,
+            seed: layout.seed + room.id * 997,
+            propCount: room.breakableCount,
+          });
+
+          expect(detail.floors.length).toBe(14 * 10);
+          expect(detail.torches.length).toBeGreaterThanOrEqual(4);
+          // Center tile must never be blocked
+          expect(detail.blockedSet.has('8,6')).toBe(false);
+          // Open doorways must remain clear
+          if ((room.mask & DIR_NORTH) !== 0) expect(detail.blockedSet.has('8,1')).toBe(false);
+          if ((room.mask & DIR_SOUTH) !== 0) expect(detail.blockedSet.has('8,10')).toBe(false);
+          if ((room.mask & DIR_WEST) !== 0) expect(detail.blockedSet.has('1,6')).toBe(false);
+          if ((room.mask & DIR_EAST) !== 0) expect(detail.blockedSet.has('14,6')).toBe(false);
+        }
+      }
+    }
   });
 });
