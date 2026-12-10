@@ -5353,35 +5353,50 @@ export class OverworldScene extends Phaser.Scene {
   private cancelIdleFishing(): void {
     if (!this.fishingIdle) return;
     this.fishingIdle = false;
+    this.player.setFishingPose(false);
     const bobber = this.fishingBobber;
-    if (bobber && bobber.active) {
-      this.ocean.spawnRipple(bobber.x, bobber.y, 8, 0.45);
-      const tip = this.player.getFishingPoleTipWorldPos();
-      this.tweens.killTweensOf(bobber);
+    const line = this.fishingLine;
+    this.fishingBobber = undefined;
+    this.fishingLine = undefined;
+
+    if (line && line.active) {
       this.tweens.add({
-        targets: bobber,
-        x: tip.x,
-        y: tip.y,
-        scaleX: 0.4,
-        scaleY: 0.4,
-        alpha: 0.25,
-        duration: 180,
-        ease: 'Quad.In',
+        targets: line,
+        alpha: 0,
+        duration: 160,
+        ease: 'Quad.Out',
         onComplete: () => {
-          if (bobber.active) bobber.destroy();
-          if (this.fishingBobber === bobber) {
-            this.fishingBobber = undefined;
-            this.fishingLine?.destroy();
-            this.fishingLine = undefined;
-          }
-          this.player.setFishingPose(false);
+          if (line.active) line.destroy();
         },
       });
-    } else {
-      this.fishingBobber = undefined;
-      this.fishingLine?.destroy();
-      this.fishingLine = undefined;
-      this.player.setFishingPose(false);
+    }
+
+    if (bobber && bobber.active) {
+      this.ocean.spawnRipple(bobber.x, bobber.y, 8, 0.45);
+      const startX = bobber.x;
+      const startY = bobber.y;
+      const prog = { t: 0 };
+      this.tweens.killTweensOf(bobber);
+      this.tweens.add({
+        targets: prog,
+        t: 1,
+        duration: 210,
+        ease: 'Quad.In',
+        onUpdate: () => {
+          if (!bobber.active) return;
+          const t = prog.t;
+          const tx = this.player.x;
+          const ty = this.player.y - 6;
+          bobber.setPosition(
+            Phaser.Math.Linear(startX, tx, t),
+            Phaser.Math.Linear(startY, ty, t) - 10 * t * (1 - t),
+          );
+          bobber.setScale(1 - 0.65 * t).setAlpha(1 - 0.85 * t);
+        },
+        onComplete: () => {
+          if (bobber.active) bobber.destroy();
+        },
+      });
     }
   }
 
