@@ -3,7 +3,7 @@ import { settingsStore } from '../core/GameSettings';
 import { isMobileTouchDevice } from '../core/Platform';
 import type { BiomeKind } from '../data/islands';
 
-type CritterKind = 'butterfly' | 'firefly' | 'ash';
+type CritterKind = 'butterfly' | 'firefly' | 'ash' | 'frost' | 'wisp';
 
 interface Critter {
   obj: Phaser.GameObjects.Rectangle;
@@ -36,6 +36,7 @@ export class AmbientCritterSystem {
     playerDashing: boolean,
     biome: BiomeKind,
     nightFactor: number,
+    isLand?: (wx: number, wy: number) => boolean,
   ): void {
     if (!settingsStore.get().graphics.ambientParticles) {
       if (this.critters.length > 0) {
@@ -54,7 +55,7 @@ export class AmbientCritterSystem {
       this.spawnTimerMs = 520;
       const kind = this.pickKind(biome, nightFactor);
       if (kind) {
-        this.spawnNear(playerX, playerY, kind);
+        this.spawnNear(playerX, playerY, kind, isLand);
       }
     }
 
@@ -85,6 +86,14 @@ export class AmbientCritterSystem {
         c.obj.x += (c.vx + Math.sin(t * 1.6) * 9) * dt;
         c.obj.y += (c.vy + Math.cos(t * 1.9) * 8) * dt;
         c.obj.setAlpha(0.35 + 0.65 * Math.abs(Math.sin(t * 2.8)));
+      } else if (c.kind === 'frost') {
+        c.obj.x += (c.vx + Math.sin(t * 1.4) * 10) * dt;
+        c.obj.y += (c.vy + 9) * dt;
+        c.obj.setAlpha(0.45 + 0.45 * Math.abs(Math.sin(t * 2.1)));
+      } else if (c.kind === 'wisp') {
+        c.obj.x += (c.vx + Math.sin(t * 1.1) * 11) * dt;
+        c.obj.y += (c.vy - 5 + Math.cos(t * 1.7) * 6) * dt;
+        c.obj.setAlpha(0.3 + 0.6 * Math.abs(Math.sin(t * 2.4)));
       } else {
         c.obj.x += (c.vx + Math.sin(t * 1.3) * 12) * dt;
         c.obj.y += (c.vy - 12) * dt;
@@ -99,14 +108,30 @@ export class AmbientCritterSystem {
 
   private pickKind(biome: BiomeKind, nightFactor: number): CritterKind | null {
     if (biome === 'infernal') return 'ash';
+    if (biome === 'graveyard') return 'wisp';
     if (nightFactor >= 0.48) return 'firefly';
+    if (biome === 'winter') return 'frost';
     if (biome === 'grass' || biome === 'autumn') return 'butterfly';
     return null;
   }
 
-  private spawnNear(px: number, py: number, kind: CritterKind): void {
-    const x = px + Phaser.Math.Between(-150, 150);
-    const y = py + Phaser.Math.Between(-95, 95);
+  private spawnNear(
+    px: number,
+    py: number,
+    kind: CritterKind,
+    isLand?: (wx: number, wy: number) => boolean,
+  ): void {
+    let x = px + Phaser.Math.Between(-150, 150);
+    let y = py + Phaser.Math.Between(-95, 95);
+    if (isLand) {
+      let found = isLand(x, y);
+      for (let attempt = 0; attempt < 4 && !found; attempt++) {
+        x = px + Phaser.Math.Between(-140, 140);
+        y = py + Phaser.Math.Between(-88, 88);
+        found = isLand(x, y);
+      }
+      if (!found) return;
+    }
     let color = 0xffe066;
     let size = 2.2;
     if (kind === 'butterfly') {
@@ -116,13 +141,19 @@ export class AmbientCritterSystem {
     } else if (kind === 'firefly') {
       color = 0xb8ff78;
       size = 2.0;
+    } else if (kind === 'frost') {
+      color = Math.random() < 0.5 ? 0xdcf4ff : 0xffffff;
+      size = 1.9;
+    } else if (kind === 'wisp') {
+      color = Math.random() < 0.5 ? 0xc59eff : 0x8be4ff;
+      size = 2.2;
     } else {
       color = Math.random() < 0.5 ? 0xff7b47 : 0xffc86b;
       size = 1.8;
     }
 
     const obj = this.scene.add.rectangle(x, y, size, size, color).setDepth(y + 24);
-    if (kind === 'firefly' || kind === 'ash') {
+    if (kind === 'firefly' || kind === 'ash' || kind === 'wisp' || kind === 'frost') {
       obj.setBlendMode(Phaser.BlendModes.ADD);
     }
     this.critters.push({

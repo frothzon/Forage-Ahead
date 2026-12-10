@@ -22,15 +22,17 @@ export class DungeonAtmosphere {
   private clockSec = 0;
   private enabled: boolean;
   private unsubSettings?: () => void;
+  private lastCamX: number | null = null;
+  private lastCamY: number | null = null;
 
-  constructor(scene: Phaser.Scene, accentColor = 0xe8dec8, count = 34) {
+  constructor(scene: Phaser.Scene, accentColor = 0xe8dec8, count = 34, sparkleColor = 0xfff3b8) {
     this.scene = scene;
     this.enabled = settingsStore.get().graphics.ambientParticles;
     const effectiveCount = isMobileTouchDevice() ? Math.min(count, 18) : count;
     for (let i = 0; i < effectiveCount; i++) {
       const sparkle = i % 4 === 0;
       const size = sparkle ? 1.8 : 1.3;
-      const color = sparkle ? 0xfff3b8 : accentColor;
+      const color = sparkle ? sparkleColor : accentColor;
       const baseAlpha = sparkle ? 0.55 : 0.3;
       const rect = scene.add
         .rectangle(0, 0, size, size, color, baseAlpha)
@@ -87,13 +89,21 @@ export class DungeonAtmosphere {
     this.clockSec += dt;
     const vw = Math.max(320, this.scene.scale.width);
     const vh = Math.max(200, this.scene.scale.height);
+    const cam = this.scene.cameras?.main;
+    const camDx = cam && this.lastCamX !== null ? ((cam.scrollX - this.lastCamX) * cam.zoom) / vw : 0;
+    const camDy = cam && this.lastCamY !== null ? ((cam.scrollY - this.lastCamY) * cam.zoom) / vh : 0;
+    if (cam) {
+      this.lastCamX = cam.scrollX;
+      this.lastCamY = cam.scrollY;
+    }
 
     for (const m of this.motes) {
       if (!m.rect.visible) {
         m.rect.setVisible(true);
       }
-      m.nx = (m.nx + m.vx * dt + Math.sin(this.clockSec * 0.8 + m.phase) * 0.004 * dt + 1) % 1;
-      m.ny = (m.ny + m.vy * dt + 1) % 1;
+      const parallax = m.sparkle ? 0.45 : 0.3;
+      m.nx = (((m.nx + m.vx * dt + Math.sin(this.clockSec * 0.8 + m.phase) * 0.004 * dt - camDx * parallax) % 1) + 1) % 1;
+      m.ny = (((m.ny + m.vy * dt - camDy * parallax) % 1) + 1) % 1;
       m.rect.x = m.nx * vw;
       m.rect.y = m.ny * vh;
       const twinkle = m.sparkle

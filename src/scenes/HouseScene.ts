@@ -176,13 +176,37 @@ export class HouseScene extends Phaser.Scene {
       if ((r.mask & DIR_SOUTH) !== 0) for (const lx of doorX) this.solidGrid[oy + HOUSE_ROOM_H - 1][ox + lx] = false;
     }
 
+    const activeTileSet = new Set<string>();
+    for (const r of this.layout.rooms) {
+      const ox = (r.gx - minGx) * HOUSE_ROOM_W;
+      const oy = (r.gy - minGy) * HOUSE_ROOM_H;
+      for (let ly = 0; ly < HOUSE_ROOM_H; ly++) {
+        for (let lx = 0; lx < HOUSE_ROOM_W; lx++) {
+          activeTileSet.add(`${ox + lx},${oy + ly}`);
+        }
+      }
+    }
+
     for (let ty = 0; ty < this.worldTilesH; ty++) {
       for (let tx = 0; tx < this.worldTilesW; tx++) {
+        if (!activeTileSet.has(`${tx},${ty}`)) continue;
         const isWall = this.solidGrid[ty][tx];
-        this.add
-          .image(tx * TILE_PX + 8, ty * TILE_PX + 8, 'tileset/Stone tile')
-          .setTint(isWall ? this.layout.wallTint : this.layout.floorTint)
-          .setDepth(0);
+        const px = tx * TILE_PX + 8;
+        const py = ty * TILE_PX + 8;
+        if (isWall) {
+          this.add
+            .image(px, py, 'sprout/house_walls', 1)
+            .setTint(this.layout.wallTint)
+            .setDepth(0);
+        } else {
+          this.add
+            .image(px, py, 'sprout/house_walls', 6)
+            .setTint(this.layout.floorTint)
+            .setDepth(0);
+          if (ty - 1 >= 0 && this.solidGrid[ty - 1][tx]) {
+            this.add.rectangle(px, ty * TILE_PX + 2.5, TILE_PX, 5, 0x120a04, 0.28).setDepth(0.5);
+          }
+        }
       }
     }
 
@@ -209,7 +233,8 @@ export class HouseScene extends Phaser.Scene {
       this.add.rectangle(cx, cy, 44, 28, this.layout.accentTint, 0.25).setStrokeStyle(1, 0xfff6e5, 0.35).setDepth(1);
 
       if (r.role === 'foyer') {
-        const ex = cx;
+        const southBlocked = (r.mask & DIR_SOUTH) !== 0;
+        const ex = southBlocked ? (ox + 2.5) * TILE_PX : cx;
         const ey = (oy + HOUSE_ROOM_H - 1.5) * TILE_PX;
         const exitGlow = this.add.ellipse(ex, ey + 4, 22, 16, 0xffe066, 0.22).setDepth(ey - 1);
         this.exitDoor = { x: ex, y: ey, glow: exitGlow };
@@ -240,9 +265,44 @@ export class HouseScene extends Phaser.Scene {
           .setOrigin(0.5)
           .setDepth(7000);
       } else if (r.role === 'workshop') {
-        this.add.image((ox + 2.5) * TILE_PX, (oy + 2.5) * TILE_PX, 'extras/Bonfire', 0).setDepth(oy * TILE_PX + 40);
+        const fx = (ox + 2.5) * TILE_PX;
+        const fy = (oy + 2.5) * TILE_PX;
+        const fire = this.add.sprite(fx, fy, 'extras/Bonfire', 0).setDepth(fy);
+        if (this.anims.exists('prop_bonfire')) {
+          fire.play('prop_bonfire');
+        }
+        const hearthGlow = this.add.ellipse(fx, fy + 2, 42, 30, 0xff9f45, 0.16).setBlendMode(Phaser.BlendModes.ADD).setDepth(1.5);
+        this.tweens.add({
+          targets: hearthGlow,
+          alpha: { from: 0.12, to: 0.22 },
+          scaleX: { from: 0.94, to: 1.06 },
+          scaleY: { from: 0.94, to: 1.06 },
+          duration: 750,
+          yoyo: true,
+          repeat: -1,
+          ease: 'Sine.InOut',
+        });
         this.add.sprite((ox + HOUSE_ROOM_W - 2.5) * TILE_PX, (oy + 2.5) * TILE_PX, 'objects/Chest_small', 0).setDepth(oy * TILE_PX + 40);
         this.add.image(cx, cy - 12, 'sprout/furniture', 2).setDepth(cy - 12);
+        // Fallback bed in 2-room houses (e.g., fisherman) that have no separate bedroom
+        const hasBedroom = this.layout.rooms.some((rm) => rm.role === 'bedroom');
+        if (!hasBedroom && !this.bedSpot) {
+          const bx = (ox + HOUSE_ROOM_W - 2.5) * TILE_PX;
+          const by = (oy + HOUSE_ROOM_H - 2.5) * TILE_PX;
+          this.bedSpot = { x: bx, y: by };
+          this.add.image(bx, by, 'sprout/furniture', 6).setDepth(by);
+          this.add
+            .text(bx, by - 14, fmtKeyPrompt('E', 'Rest'), {
+              fontSize: '7px',
+              fontStyle: 'bold',
+              color: '#9ee6ff',
+              stroke: '#1b1109',
+              strokeThickness: 2,
+              resolution: 4,
+            })
+            .setOrigin(0.5)
+            .setDepth(7000);
+        }
       } else if (r.role === 'bedroom') {
         const bx = (ox + HOUSE_ROOM_W - 3) * TILE_PX;
         const by = (oy + 3) * TILE_PX;
@@ -395,7 +455,7 @@ export class HouseScene extends Phaser.Scene {
       if (gamepadManager.isJustPressed('primaryAction')) {
         this.tryInteract();
       }
-      this.player.updatePlayer(dt, dir, this.isWalkable, 1, 0xd9b382, 'stone');
+      this.player.updatePlayer(dt, dir, this.isWalkable, 1, this.layout.floorTint, 'stone');
       this.cameraRig.setLookAhead(dir.x, dir.y, 6);
       this.cameraRig.update(dt);
       if (this.fox) {

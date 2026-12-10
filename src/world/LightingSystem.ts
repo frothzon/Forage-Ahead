@@ -227,9 +227,9 @@ export class LightingSystem {
     const hrs = Math.floor((totalMinutes / 60 + 6) % 24);
     const mins = totalMinutes % 60;
     const clockStr = `${String(hrs).padStart(2, '0')}:${String(mins).padStart(2, '0')}`;
-    if (t < 0.22) return { label: 'Dawn', clockStr, darkness: 0.45 };
+    if (t < 0.24) return { label: 'Dawn', clockStr, darkness: 0.45 };
     if (t < 0.60) return { label: 'Midday', clockStr, darkness: 0 };
-    if (t < 0.72) return { label: 'Dusk', clockStr, darkness: 0.55 };
+    if (t < 0.78) return { label: 'Dusk', clockStr, darkness: 0.55 };
     return { label: 'Night', clockStr, darkness: 1 };
   }
 
@@ -309,8 +309,9 @@ export class LightingSystem {
     if (weatherMod?.darknessBoost && weatherMod.darknessBoost > 0) {
       ambient = lerpColor(ambient, 0x0a1024, Math.min(1, weatherMod.darknessBoost));
     }
-    // Cap darkness overlay at 65% opacity (35% light at peak night)
-    ambient = lerpColor(0xffffff, ambient, LightingSystem.MAX_DARKNESS_OPACITY);
+    // Cap darkness overlay at 65% opacity at peak night while preserving full Dawn/Dusk warmth
+    const darknessCap = 1 - (1 - LightingSystem.MAX_DARKNESS_OPACITY) * nightFactor;
+    ambient = lerpColor(0xffffff, ambient, darknessCap);
 
     const viewW = vw / cam.zoom;
     const viewH = vh / cam.zoom;

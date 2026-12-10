@@ -846,12 +846,16 @@ export class OverworldScene extends Phaser.Scene {
           const gid = this.getTilesetFirstGid(placement.tilesetKey) + placement.frame;
           const tile = this.terrainLayer.putTileAt(gid, x, y);
           if (tile) {
+            // Subtle Perlin-weighted brightness variation to reduce tile monotony (including tinted biomes)
+            const n = periodicPerlinFbm2D(x * 0.14, y * 0.14, 140, 2);
+            const shadeFactor = (244 + Math.max(0, Math.min(1, n)) * 11) / 255;
             if (placement.tint) {
-              tile.tint = placement.tint;
+              const tr = Math.round(((placement.tint >> 16) & 0xff) * shadeFactor);
+              const tg = Math.round(((placement.tint >> 8) & 0xff) * shadeFactor);
+              const tb = Math.round((placement.tint & 0xff) * shadeFactor);
+              tile.tint = (tr << 16) | (tg << 8) | tb;
             } else {
-              // Subtle Perlin-weighted brightness variation to reduce tile monotony
-              const n = periodicPerlinFbm2D(x * 0.14, y * 0.14, 140, 2);
-              const shade = Math.round(244 + Math.max(0, Math.min(1, n)) * 11);
+              const shade = Math.round(shadeFactor * 255);
               tile.tint = (shade << 16) | (shade << 8) | shade;
             }
           }
@@ -6883,7 +6887,7 @@ export class OverworldScene extends Phaser.Scene {
     this.syncBiomeFromPlayer();
     const { nightFactor } = this.lighting.getAmbientColor();
     this.ocean.update(dt, this.weather.wind, nightFactor);
-    this.weather.update(dt);
+    this.weather.update(dt, nightFactor);
     this.critters.update(
       dt,
       this.player.x,
@@ -6891,6 +6895,11 @@ export class OverworldScene extends Phaser.Scene {
       this.player.isDashing,
       this.weather.currentBiome,
       nightFactor,
+      (wx, wy) => {
+        const tx = Math.floor(wx / 16);
+        const ty = Math.floor(wy / 16);
+        return this.terrainGrid[ty]?.[tx] !== undefined && this.terrainGrid[ty][tx] !== 'water';
+      },
     );
     // Per-building Roof Fade: run before updateLighting() and cull invisible roofs from WebGL
     this.houseGroupRoofAlpha.clear();
@@ -7675,7 +7684,6 @@ export class OverworldScene extends Phaser.Scene {
 
   private updateLighting(dtMs: number): void {
     this.lighthouseAngle = (this.lighthouseAngle + dtMs * 0.0014) % (Math.PI * 2);
-    const flicker = 0.92 + Math.sin(this.time.now * 0.015) * 0.08;
 
     const pointLights = this.pointLightsBuf;
     pointLights.length = 0;
@@ -7702,11 +7710,11 @@ export class OverworldScene extends Phaser.Scene {
       }
 
       if (b.structureType === 'bonfire') {
-        pointLights.push({ x: b.x, y: b.y, radius: 56 * flicker, color: 0xff8c3b, intensity: 1 * visAlpha, flicker: true });
+        pointLights.push({ x: b.x, y: b.y, radius: 56, color: 0xff8c3b, intensity: 1 * visAlpha, flicker: true });
       } else if (b.structureType === 'furnace' || b.structureType === 'infernal_forge') {
-        pointLights.push({ x: b.x, y: b.y, radius: 24 * flicker, color: 0xff5f2e, intensity: 0.95 * visAlpha, flicker: true });
+        pointLights.push({ x: b.x, y: b.y, radius: 24, color: 0xff5f2e, intensity: 0.95 * visAlpha, flicker: true });
       } else if (b.structureType === 'frost_kiln') {
-        pointLights.push({ x: b.x, y: b.y, radius: 22 * flicker, color: 0x7ce8ff, intensity: 0.9 * visAlpha, flicker: true });
+        pointLights.push({ x: b.x, y: b.y, radius: 22, color: 0x7ce8ff, intensity: 0.9 * visAlpha, flicker: true });
       } else if (b.structureType === 'mining_rod') {
         pointLights.push({ x: b.x, y: b.y - 6, radius: 20, color: 0x5be6ff, intensity: 0.9 * visAlpha, dayVisible: true });
       } else if (b.structureType === 'furniture_lamp') {

@@ -444,7 +444,8 @@ export class DungeonScene extends Phaser.Scene {
     this.lighting = new LightingSystem(this);
     this.lighting.timeOfDay = 0.88;
     this.lighting.paused = true;
-    this.atmosphere = new DungeonAtmosphere(this, 0xe8dec8, 34);
+    const themePal = this.getThemeLightingPalette();
+    this.atmosphere = new DungeonAtmosphere(this, themePal.moteColor, 34, themePal.sparkleColor);
     if (gameState.heroClass === 'Beastmaster') {
       this.fox = new FamiliarCompanion(this, this.player.x - 14, this.player.y + 6);
     }
@@ -671,26 +672,71 @@ export class DungeonScene extends Phaser.Scene {
     }
   }
 
+  private getThemeLightingPalette(): {
+    torchColor: number;
+    emberColor: number;
+    moteColor: number;
+    sparkleColor: number;
+  } {
+    const key = this.cfg?.id ?? 'skull_crypt';
+    switch (key) {
+      case 'frost_cavern':
+        return { torchColor: 0x7ce8ff, emberColor: 0xaef2ff, moteColor: 0xcbeeff, sparkleColor: 0xffffff };
+      case 'infernal_sanctum':
+        return { torchColor: 0xff7b3b, emberColor: 0xff6a2b, moteColor: 0xffb38a, sparkleColor: 0xffe08a };
+      case 'void_spire':
+        return { torchColor: 0xc58aff, emberColor: 0xd69eff, moteColor: 0xc9b4ff, sparkleColor: 0xf2d9ff };
+      case 'sunken_tomb':
+        return { torchColor: 0x9ef0d6, emberColor: 0xb8ffe8, moteColor: 0xc2e8dc, sparkleColor: 0xe6fff6 };
+      default:
+        return { torchColor: 0xffb85c, emberColor: 0xffb85c, moteColor: 0xe8dec8, sparkleColor: 0xfff3b8 };
+    }
+  }
+
   private buildRoom(): void {
+    const vis = DUNGEON_THEME_VISUALS.void_spire;
+    const themePal = this.getThemeLightingPalette();
+    const isWallAt = (x: number, y: number): boolean => {
+      const outside = x < 0 || y < 0 || x >= ROOM_W || y >= ROOM_H;
+      const isBorder = outside || x === 0 || y === 0 || x === ROOM_W - 1 || y === ROOM_H - 1;
+      const isRoom1Wall = !outside && x === 10 && (y < 6 || y > 9);
+      const isBossWall = !outside && x === 20 && (y < 6 || y > 9);
+      return isBorder || isRoom1Wall || isBossWall;
+    };
     const pad = 10;
     for (let y = -pad; y < ROOM_H + pad; y++) {
       for (let x = -pad; x < ROOM_W + pad; x++) {
-        const outside = x < 0 || y < 0 || x >= ROOM_W || y >= ROOM_H;
-        const isBorder = outside || x === 0 || y === 0 || x === ROOM_W - 1 || y === ROOM_H - 1;
-        const isRoom1Wall = !outside && x === 10 && (y < 6 || y > 9);
-        const isBossWall = !outside && x === 20 && (y < 6 || y > 9);
-        const isWall = isBorder || isRoom1Wall || isBossWall;
-        const tile = this.add
-          .image(x * TILE_PX + 8, y * TILE_PX + 8, 'tileset/Stone tile')
-          .setTint(isWall ? this.cfg.wallTint : this.cfg.floorTint)
-          .setDepth(0);
+        const isWall = isWallAt(x, y);
+        const px = x * TILE_PX + 8;
+        const py = y * TILE_PX + 8;
         if (isWall) {
-          tile.setAlpha(outside ? 0.8 : 0.95);
+          const belowFloor = !isWallAt(x, y + 1);
+          const aboveFloor = !isWallAt(x, y - 1);
+          const frame = belowFloor ? vis.wallFrontFrame : aboveFloor ? vis.wallTopFrame : vis.wallVoidFrame;
+          this.add
+            .image(px, py, vis.sheet, frame)
+            .setTint(vis.wallTint)
+            .setDepth(belowFloor ? 0 : py + 7);
+        } else {
+          const fIdx = Math.abs((x * 13 + y * 29) % vis.floorFrames.length);
+          this.add
+            .image(px, py, vis.sheet, vis.floorFrames[fIdx])
+            .setTint(vis.floorTint)
+            .setDepth(0);
+          if (isWallAt(x, y - 1)) {
+            this.add.rectangle(px, y * TILE_PX + 2.5, TILE_PX, 5, 0x05040a, 0.36).setDepth(0.5);
+          }
+          if (isWallAt(x - 1, y)) {
+            this.add.rectangle(x * TILE_PX + 1.5, py, 3, TILE_PX, 0x05040a, 0.18).setDepth(0.5);
+          }
+          if (isWallAt(x + 1, y)) {
+            this.add.rectangle(x * TILE_PX + TILE_PX - 1.5, py, 3, TILE_PX, 0x05040a, 0.18).setDepth(0.5);
+          }
         }
       }
     }
 
-    // Torches across 3 chambers
+    // Torches across 3 chambers with violet point lights and rising embers
     for (const [tx, ty] of [
       [2, 2],
       [2, ROOM_H - 3],
@@ -703,7 +749,11 @@ export class DungeonScene extends Phaser.Scene {
       [ROOM_W - 3, 2],
       [ROOM_W - 3, ROOM_H - 3],
     ]) {
-      this.add.image(tx * TILE_PX + 8, ty * TILE_PX + 8, 'objects/Torch').setDepth(ty * TILE_PX + 8);
+      const txPx = tx * TILE_PX + 8;
+      const tyPx = ty * TILE_PX + 8;
+      this.add.image(txPx, tyPx, vis.torchSheet, vis.torchFrame).setDepth(tyPx);
+      this.torchPositions.push({ x: txPx, y: tyPx - 3 });
+      this.torchLights.push({ x: txPx, y: tyPx, radius: 46, color: themePal.torchColor, intensity: 1, flicker: true });
     }
 
     // Exit Portal on North Wall (south-facing wall)
@@ -831,6 +881,7 @@ export class DungeonScene extends Phaser.Scene {
     }
 
     const vis = DUNGEON_THEME_VISUALS[this.cfg.id];
+    const floorImgMap = new Map<string, Phaser.GameObjects.Image>();
     // Render autotiled walls, wall-base drop shadows, & floor tiles only for active WFC room cells
     for (let ty = 0; ty < this.worldTilesH; ty++) {
       for (let tx = 0; tx < this.worldTilesW; tx++) {
@@ -847,13 +898,18 @@ export class DungeonScene extends Phaser.Scene {
             .setTint(vis.wallTint)
             .setDepth(belowFloor ? 0 : ty * TILE_PX + 15);
         } else {
-          this.add
+          const floorImg = this.add
             .image(px, py, vis.sheet, vis.floorFrames[0])
             .setTint(vis.floorTint)
             .setDepth(0);
+          floorImgMap.set(`${tx},${ty}`, floorImg);
           // Wall-base drop shadow on floors directly south of a solid wall
           if (ty - 1 >= 0 && this.solidGrid[ty - 1][tx]) {
             this.add.rectangle(px, ty * TILE_PX + 2.5, TILE_PX, 5, 0x05040a, 0.36).setDepth(0.5);
+          }
+          // Subtle south-wall contact shadow
+          if (ty + 1 < this.worldTilesH && this.solidGrid[ty + 1][tx]) {
+            this.add.rectangle(px, ty * TILE_PX + TILE_PX - 1, TILE_PX, 2, 0x05040a, 0.2).setDepth(0.5);
           }
           // Subtle side-wall bevel shadow on floors adjacent to left/right walls
           if (tx - 1 >= 0 && this.solidGrid[ty][tx - 1]) {
@@ -895,11 +951,9 @@ export class DungeonScene extends Phaser.Scene {
       });
 
       for (const f of detail.floors) {
-        if (f.frame !== vis.floorFrames[0]) {
-          this.add
-            .image((ox + f.lx) * TILE_PX + 8, (oy + f.ly) * TILE_PX + 8, vis.sheet, f.frame)
-            .setTint(f.tint)
-            .setDepth(0);
+        const existing = floorImgMap.get(`${ox + f.lx},${oy + f.ly}`);
+        if (existing) {
+          existing.setFrame(f.frame).setTint(f.tint);
         }
       }
       for (const dc of detail.decals) {
@@ -918,6 +972,7 @@ export class DungeonScene extends Phaser.Scene {
           .setAlpha(0.85)
           .setDepth(1);
       }
+      const themePal = this.getThemeLightingPalette();
       for (const t of detail.torches) {
         const txPx = (ox + t.lx) * TILE_PX + 8;
         const tyPx = (oy + t.ly) * TILE_PX + 8;
@@ -925,11 +980,12 @@ export class DungeonScene extends Phaser.Scene {
           .image(txPx, tyPx, vis.torchSheet, vis.torchFrame)
           .setDepth(tyPx);
         this.torchPositions.push({ x: txPx, y: tyPx - 3 });
-        this.torchLights.push({ x: txPx, y: tyPx, radius: 44, color: 0xffb85c, intensity: 1, flicker: true });
+        this.torchLights.push({ x: txPx, y: tyPx, radius: 44, color: themePal.torchColor, intensity: 1, flicker: true });
       }
       for (const pil of detail.pillars) {
         const px = (ox + pil.lx) * TILE_PX + 8;
         const py = (oy + pil.ly) * TILE_PX + 8;
+        this.add.ellipse(px, py + 6, 15, 7, 0x05040a, 0.34).setDepth(0.7);
         this.add.image(px, py - 8, vis.sheet, vis.pillarTopFrame).setTint(vis.pillarTint).setDepth(py);
         this.add.image(px, py, vis.sheet, vis.pillarBaseFrame).setTint(vis.pillarTint).setDepth(py);
         this.pillarObstacles.push({ x: px, y: py });
@@ -3824,8 +3880,9 @@ export class DungeonScene extends Phaser.Scene {
       for (const tp of this.torchPositions) {
         if (tp.x < view.x - 16 || tp.x > view.right + 16 || tp.y < view.y - 16 || tp.y > view.bottom + 16) continue;
         if (Math.random() > 0.45) continue;
+        const emberColor = this.getThemeLightingPalette().emberColor;
         const ember = this.add
-          .rectangle(tp.x + (Math.random() - 0.5) * 4, tp.y, 1.5, 1.5, 0xffb85c, 0.9)
+          .rectangle(tp.x + (Math.random() - 0.5) * 4, tp.y, 1.5, 1.5, emberColor, 0.9)
           .setDepth(tp.y + 4);
         this.tweens.add({
           targets: ember,

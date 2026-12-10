@@ -61,6 +61,8 @@ export class WeatherSystem {
   private cloudOpacity = 0.20;
   private cloudDriftX = 0;
   private cloudDriftY = 0;
+  private lastCamScrollX: number | null = null;
+  private lastCamScrollY: number | null = null;
   private particles: WeatherParticle[] = [];
   private precipDirty = false;
   private weatherDetail: WeatherDetail = 'full';
@@ -237,7 +239,7 @@ export class WeatherSystem {
     return `${WEATHER_LABELS[this.weather]}${hazeTag} • Wind ${windTier} ${this.wind.compass}`;
   }
 
-  public update(dtMs: number): void {
+  public update(dtMs: number, nightFactor = 0): void {
     if (this.weatherDetail === 'off') {
       return;
     }
@@ -246,15 +248,20 @@ export class WeatherSystem {
     const vw = Math.max(320, this.scene.scale.width);
     const vh = Math.max(200, this.scene.scale.height);
     const cam = this.scene.cameras.main;
+    const camDx = this.lastCamScrollX === null ? 0 : (cam.scrollX - this.lastCamScrollX) * cam.zoom;
+    const camDy = this.lastCamScrollY === null ? 0 : (cam.scrollY - this.lastCamScrollY) * cam.zoom;
+    this.lastCamScrollX = cam.scrollX;
+    this.lastCamScrollY = cam.scrollY;
 
     // 1. Perlin-Noise Cloud Shadows drifting in world coordinates with wind
     if (this.weatherDetail === 'full') {
-      const targetCloudAlpha =
+      const baseCloudAlpha =
         this.weather === 'cloudy'
           ? 0.72
           : this.weather === 'rain' || this.weather === 'snow' || this.weather === 'sandstorm'
             ? 0.52
             : 0.20;
+      const targetCloudAlpha = baseCloudAlpha * (1 - Math.max(0, Math.min(1, nightFactor)) * 0.78);
       this.cloudOpacity += (targetCloudAlpha - this.cloudOpacity) * Math.min(1, dt * 2.5);
 
       const driftSpeed = 16 * Math.max(0.45, this.wind.strength);
@@ -295,8 +302,20 @@ export class WeatherSystem {
       targetHazeColor = 0xe2bc7e;
       targetHazeAlpha = 0.22;
     }
-    this.hazeAlpha += (targetHazeAlpha - this.hazeAlpha) * Math.min(1, dt * 2.5);
-    this.hazeColor = targetHazeColor;
+    const hazeLerp = Math.min(1, dt * 2.5);
+    this.hazeAlpha += (targetHazeAlpha - this.hazeAlpha) * hazeLerp;
+    if (this.hazeColor !== targetHazeColor) {
+      const r1 = (this.hazeColor >> 16) & 0xff;
+      const g1 = (this.hazeColor >> 8) & 0xff;
+      const b1 = this.hazeColor & 0xff;
+      const r2 = (targetHazeColor >> 16) & 0xff;
+      const g2 = (targetHazeColor >> 8) & 0xff;
+      const b2 = targetHazeColor & 0xff;
+      const nr = Math.round(r1 + (r2 - r1) * hazeLerp);
+      const ng = Math.round(g1 + (g2 - g1) * hazeLerp);
+      const nb = Math.round(b1 + (b2 - b1) * hazeLerp);
+      this.hazeColor = (nr << 16) | (ng << 8) | nb;
+    }
     if (this.hazeAlpha > 0.01) {
       if (this.hazeVw !== vw || this.hazeVh !== vh) {
         this.hazeVw = vw;
@@ -337,8 +356,8 @@ export class WeatherSystem {
       if (this.weather === 'rain') {
         const vx = this.wind.dirX * 150 * this.wind.strength;
         const vy = 440 * p.speed;
-        p.x = (p.x + vx * dt + vw) % vw;
-        p.y = (p.y + vy * dt + vh) % vh;
+        p.x = (((p.x + vx * dt - camDx * 0.85) % vw) + vw) % vw;
+        p.y = (((p.y + vy * dt - camDy * 0.85) % vh) + vh) % vh;
 
         const norm = Math.hypot(vx, vy) || 1;
         const px = p.x - vw / 2;
@@ -350,8 +369,8 @@ export class WeatherSystem {
       } else if (this.weather === 'snow') {
         const vx = (this.wind.dirX * 52 * this.wind.strength) + Math.sin(tSec * 2 + p.phase) * 18;
         const vy = 48 * p.speed;
-        p.x = (p.x + vx * dt + vw) % vw;
-        p.y = (p.y + vy * dt + vh) % vh;
+        p.x = (((p.x + vx * dt - camDx * 0.7) % vw) + vw) % vw;
+        p.y = (((p.y + vy * dt - camDy * 0.7) % vh) + vh) % vh;
         const s = p.size * 1.7;
         this.precipGfx.fillStyle(0xf5f9ff, p.alpha * 0.88);
         this.precipGfx.fillRect(p.x - vw / 2 - s * 0.5, p.y - vh / 2 - s * 0.5, s, s);
@@ -359,8 +378,8 @@ export class WeatherSystem {
         const wx = this.wind.dirX || 0.9;
         const wy = this.wind.dirY * 0.45 + 0.15;
         const spd = 240 * p.speed * Math.max(0.9, this.wind.strength);
-        p.x = (p.x + wx * spd * dt + vw) % vw;
-        p.y = (p.y + wy * spd * dt + vh) % vh;
+        p.x = (((p.x + wx * spd * dt - camDx * 0.8) % vw) + vw) % vw;
+        p.y = (((p.y + wy * spd * dt - camDy * 0.8) % vh) + vh) % vh;
 
         const px = p.x - vw / 2;
         const py = p.y - vh / 2;

@@ -189,7 +189,7 @@ export class OceanSystem {
 
   public update(dtMs: number, wind: WindState, nightFactor: number): void {
     const dt = Math.min(0.05, dtMs / 1000);
-    const tSec = (this.scene.time.now * 0.001) % 628.3185;
+    const tSec = this.scene.time.now * 0.001;
     const cam = this.scene.cameras.main;
     const vw = Math.max(320, this.scene.scale.width);
     const vh = Math.max(200, this.scene.scale.height);

@@ -451,7 +451,13 @@ export class BuildingEntity extends Phaser.GameObjects.Container {
     }
 
     this.setDepth(
-      type === 'house_floor' ? 2 : type === 'furniture_rug' ? 3 : this.solid ? py + this.collisionOffsetY : 6,
+      type === 'house_floor'
+        ? 2
+        : type === 'furniture_rug'
+          ? 3
+          : this.solid || type === 'furniture_lamp'
+            ? py + this.collisionOffsetY
+            : 6,
     );
     scene.add.existing(this);
     this.syncCraftVisual();
