@@ -413,6 +413,7 @@ export class OverworldScene extends Phaser.Scene {
   private lockpickMinigame = new LockpickMinigame();
   private fishingBobber?: Phaser.GameObjects.Sprite;
   private fishingLine?: Phaser.GameObjects.Graphics;
+  private static bobberTopCache = new Map<string, { dx: number; dy: number }>();
   private fishingSplashTimerMs = 0;
   private fishingPending = false;
   private fishingIdle = false;
@@ -5316,6 +5317,60 @@ export class OverworldScene extends Phaser.Scene {
       .setVisible(true);
   }
 
+  private getBobberTopWorldPos(bobber: Phaser.GameObjects.Sprite): { x: number; y: number } {
+    const texKey = bobber.texture?.key ?? '';
+    const frameName = String(bobber.frame?.name ?? '');
+    const cacheKey = `${texKey}:${frameName}`;
+    let off = OverworldScene.bobberTopCache.get(cacheKey);
+    if (!off) {
+      off = { dx: 0, dy: -3 };
+      if (typeof document !== 'undefined') {
+        const frame = bobber.frame;
+        const srcImg = bobber.texture?.getSourceImage() as CanvasImageSource | null;
+        if (frame && srcImg && frame.cutWidth > 0 && frame.cutHeight > 0) {
+          const w = frame.cutWidth;
+          const h = frame.cutHeight;
+          const canvas = document.createElement('canvas');
+          canvas.width = w;
+          canvas.height = h;
+          const ctx = canvas.getContext('2d', { willReadFrequently: true });
+          if (ctx) {
+            try {
+              ctx.clearRect(0, 0, w, h);
+              ctx.drawImage(srcImg, frame.cutX, frame.cutY, w, h, 0, 0, w, h);
+              const data = ctx.getImageData(0, 0, w, h).data;
+              let topY = -1;
+              let sumX = 0;
+              let countX = 0;
+              for (let y = 0; y < h && topY < 0; y++) {
+                for (let x = 0; x < w; x++) {
+                  if (data[(y * w + x) * 4 + 3] >= 40) {
+                    topY = y;
+                    sumX += x;
+                    countX++;
+                  }
+                }
+              }
+              if (topY >= 0 && countX > 0) {
+                off = {
+                  dx: sumX / countX + 0.5 - w * bobber.originX,
+                  dy: topY + 0.5 - h * bobber.originY,
+                };
+              }
+            } catch {
+              // Keep fallback offset
+            }
+          }
+        }
+      }
+      OverworldScene.bobberTopCache.set(cacheKey, off);
+    }
+    return {
+      x: bobber.x + off.dx * bobber.scaleX,
+      y: bobber.y + off.dy * bobber.scaleY,
+    };
+  }
+
   private launchFishingBobberArc(castX: number, castY: number, splashIntensity: number): void {
     this.fishingBobber?.destroy();
     const startTip = this.player.getFishingPoleTipWorldPos();
@@ -6786,8 +6841,9 @@ export class OverworldScene extends Phaser.Scene {
       const tip = this.player.getFishingPoleTipWorldPos();
       const rodX = tip.x;
       const rodY = tip.y;
-      const bx = this.fishingBobber.x;
-      const by = this.fishingBobber.y - 2;
+      const bobTop = this.getBobberTopWorldPos(this.fishingBobber);
+      const bx = bobTop.x;
+      const by = bobTop.y;
       const holding = this.fishingMinigame.isHolding();
       const sag = holding ? 1.5 : 8;
       const vibX = holding ? (Math.random() - 0.5) * 1.4 : 0;
