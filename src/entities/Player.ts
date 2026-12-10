@@ -110,6 +110,22 @@ export class Player extends Phaser.GameObjects.Container {
     }
   }
 
+  /** Returns the world-space tip of the currently held tool/fishing rod sprite. */
+  public getHeldItemTipWorldPos(): { x: number; y: number } {
+    const hs = this.heldItemSprite;
+    const halfW = (hs.displayWidth || 9) * 0.48;
+    const halfH = (hs.displayHeight || 9) * 0.48;
+    const lx = hs.flipX ? -halfW : halfW;
+    const ly = -halfH;
+    const rad = Phaser.Math.DegToRad(hs.angle);
+    const cos = Math.cos(rad);
+    const sin = Math.sin(rad);
+    return {
+      x: this.x + hs.x + (lx * cos - ly * sin),
+      y: this.y + hs.y + (lx * sin + ly * cos),
+    };
+  }
+
   public playHeroAnim(anim: string, force = false): void {
     const req = `${gameState.heroClass}:${anim}:${this.facing}`;
     if (!force && this.lastAnimReq === req && this.sprite.anims.isPlaying) return;

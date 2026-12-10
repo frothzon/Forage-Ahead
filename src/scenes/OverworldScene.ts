@@ -5324,10 +5324,34 @@ export class OverworldScene extends Phaser.Scene {
   private cancelIdleFishing(): void {
     if (!this.fishingIdle) return;
     this.fishingIdle = false;
-    this.fishingBobber?.destroy();
-    this.fishingBobber = undefined;
-    this.fishingLine?.destroy();
-    this.fishingLine = undefined;
+    const bobber = this.fishingBobber;
+    if (bobber && bobber.active) {
+      this.ocean.spawnRipple(bobber.x, bobber.y, 8, 0.45);
+      const tip = this.player.getHeldItemTipWorldPos();
+      this.tweens.killTweensOf(bobber);
+      this.tweens.add({
+        targets: bobber,
+        x: tip.x,
+        y: tip.y,
+        scaleX: 0.4,
+        scaleY: 0.4,
+        alpha: 0.25,
+        duration: 180,
+        ease: 'Quad.In',
+        onComplete: () => {
+          if (bobber.active) bobber.destroy();
+          if (this.fishingBobber === bobber) {
+            this.fishingBobber = undefined;
+            this.fishingLine?.destroy();
+            this.fishingLine = undefined;
+          }
+        },
+      });
+    } else {
+      this.fishingBobber = undefined;
+      this.fishingLine?.destroy();
+      this.fishingLine = undefined;
+    }
   }
 
   private hitResourceNode(node: ResourceNode, dmg: number, fromPlayer = true): void {
@@ -6703,14 +6727,19 @@ export class OverworldScene extends Phaser.Scene {
       }
     }
 
-    // Live fishing line between rod hand and bobber (slack when idle, taut/vibrating when reeling)
+    // If the player switches away from the fishing rod while idle-fishing, reel the bobber back in
+    if (this.fishingIdle && gameState.hotbar[gameState.selectedHotbarIndex] !== 'fishing_rod') {
+      this.cancelIdleFishing();
+    }
+
+    // Live fishing line between the exact fishing pole tip and bobber (slack when idle, taut/vibrating when reeling)
     if (this.fishingBobber?.active) {
       if (!this.fishingLine) {
         this.fishingLine = this.add.graphics().setDepth(5250);
       }
-      const f = this.player.facing;
-      const rodX = this.player.x + (f === 'left' ? -8 : f === 'right' ? 8 : 2);
-      const rodY = this.player.y - (f === 'up' ? 12 : 8);
+      const tip = this.player.getHeldItemTipWorldPos();
+      const rodX = tip.x;
+      const rodY = tip.y;
       const bx = this.fishingBobber.x;
       const by = this.fishingBobber.y - 2;
       const holding = this.fishingMinigame.isHolding();
