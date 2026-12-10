@@ -2249,11 +2249,11 @@ export class DungeonScene extends Phaser.Scene {
         rm.rubble.push({ x, y, spr, broken: false });
       }
       for (const [lx, ly] of [
-        [4, 8],
-        [11, 8],
+        [4, 4],
+        [11, 4],
       ]) {
         const { x, y } = this.tileCenter(ox, oy, lx, ly);
-        const ring = this.add.circle(x, y, 10, 0xff6b4a, 0.14).setStrokeStyle(1, 0xff6b4a, 0.7).setDepth(1.5);
+        const ring = this.add.circle(x, y + 4, 6, 0x05040a, 0.35).setDepth(1.5);
         const spr = this.add.image(x, y, 'projectiles/Bomb_red').setScale(1.1).setDepth(y);
         rm.kegs.push({ x, y, homeX: x, homeY: y, spr, ring, exploded: false, respawnMs: 0 });
       }
@@ -2268,7 +2268,7 @@ export class DungeonScene extends Phaser.Scene {
         [11, 4],
       ]) {
         const { x, y } = this.tileCenter(ox, oy, lx, ly);
-        const ring = this.add.circle(x, y, 10, 0xff6b4a, 0.14).setStrokeStyle(1, 0xff6b4a, 0.7).setDepth(1.5);
+        const ring = this.add.circle(x, y + 4, 6, 0x05040a, 0.35).setDepth(1.5);
         const spr = this.add.image(x, y, 'projectiles/Bomb_red').setScale(1.15).setDepth(y);
         rm.kegs.push({ x, y, homeX: x, homeY: y, spr, ring, exploded: false, respawnMs: 0 });
       }

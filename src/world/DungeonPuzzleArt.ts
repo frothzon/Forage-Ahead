@@ -36,6 +36,10 @@ export const DUNGEON_PUZZLE_RIDDLES: Partial<Record<DungeonPuzzleKind, string>> 
     'An iron lever rests beside the chasm; throw it to span the void.',
   lockpick_vault:
     'An iron-bound vault waits in silence. A steady hand and a pick will coax its tumblers.',
+  bomb_rubble:
+    'Cracked boulders rest beside volatile kegs. Strike the kegs to shatter the stone.',
+  powder_keg_chain:
+    'Three powder kegs line the chamber. Strike one to ignite the chain.',
 };
 
 function drawPixels(
