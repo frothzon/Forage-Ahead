@@ -3,7 +3,7 @@ import { isLand, type TerrainType } from './AutoTiler';
 import type { WindState } from './weatherRules';
 
 const TILE_PX = 16;
-const CHUNK_TILES = 28;
+const CHUNK_TILES = 6;
 const CHUNK_PX = CHUNK_TILES * TILE_PX;
 const PAD_PX = 12; // Margin around each chunk so shoreline glow/waves never clip at chunk borders
 const TEX_PX = CHUNK_PX + PAD_PX * 2;
@@ -251,12 +251,14 @@ export class ShorelineSystem {
       const oData = oImgData.data;
       const gData = gImgData.data;
 
+      let hasShore = false;
       for (let y = 0; y < TEX_PX; y++) {
         const rowOff = y * TEX_PX;
         for (let x = 0; x < TEX_PX; x++) {
           const idx = rowOff + x;
           const d = distField[idx];
           if (d === 0 || d > MAX_DIST) continue;
+          hasShore = true;
 
           const p4 = idx * 4;
 
@@ -311,6 +313,14 @@ export class ShorelineSystem {
         }
       }
 
+      if (!hasShore) {
+        if (this.scene.textures.exists(shallowKey)) this.scene.textures.remove(shallowKey);
+        if (this.scene.textures.exists(innerFoamKey)) this.scene.textures.remove(innerFoamKey);
+        if (this.scene.textures.exists(outerFoamKey)) this.scene.textures.remove(outerFoamKey);
+        if (this.scene.textures.exists(glintKey)) this.scene.textures.remove(glintKey);
+        continue;
+      }
+
       sCtx.putImageData(sImgData, 0, 0);
       iCtx.putImageData(iImgData, 0, 0);
       oCtx.putImageData(oImgData, 0, 0);
@@ -345,7 +355,8 @@ export class ShorelineSystem {
         innerFoamImg,
         outerFoamImg,
         glintImg,
-        phase: cx * 1.1 + cy * 0.7,
+        // World-position phase offset so surf precesses smoothly across each island edge
+        phase: (worldX * 0.011 + worldY * 0.0085),
       });
     }
   }
