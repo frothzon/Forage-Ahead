@@ -911,14 +911,21 @@ export class GameState {
   }
 
   public getPowerLevel(): number {
-    const equippedLevels: number[] = [];
-    for (const slot of ALL_EQUIP_SLOTS) {
+    // Base power level on combat gear (weapon, armor, and highest-level trinket) so utility tools/trinkets never penalize combat scaling
+    const combatLevels: number[] = [];
+    for (const slot of ['weapon', 'armor'] as const) {
       const id = this.equipment[slot];
-      if (id) equippedLevels.push(this.getGearLevel(id, this.equippedInstanceIds[slot]));
+      if (id) combatLevels.push(this.getGearLevel(id, this.equippedInstanceIds[slot]));
     }
+    let bestTrinketLv = 0;
+    for (const slot of ['trinket1', 'trinket2', 'trinket3'] as const) {
+      const id = this.equipment[slot];
+      if (id) bestTrinketLv = Math.max(bestTrinketLv, this.getGearLevel(id, this.equippedInstanceIds[slot]));
+    }
+    if (bestTrinketLv > 0) combatLevels.push(bestTrinketLv);
     const avgGear =
-      equippedLevels.length > 0
-        ? equippedLevels.reduce((a, b) => a + b, 0) / equippedLevels.length
+      combatLevels.length > 0
+        ? combatLevels.reduce((a, b) => a + b, 0) / combatLevels.length
         : 1;
     return Math.max(1, Math.round((this.level + avgGear) / 2));
   }

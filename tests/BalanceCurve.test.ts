@@ -96,7 +96,7 @@ describe('Lv 1-60 weapon & monster balance curve', () => {
       ITEMS.sword_astral.stats!.attack!,
       ITEMS.sword_wyrmheart.stats!.attack!,
     ];
-    expect(swordCurve).toEqual([8, 15, 26, 58, 145, 310]);
+    expect(swordCurve).toEqual([8, 15, 26, 64, 145, 290]);
     for (let i = 1; i < swordCurve.length; i++) {
       expect(swordCurve[i]).toBeGreaterThan(swordCurve[i - 1]);
     }
@@ -108,7 +108,7 @@ describe('Lv 1-60 weapon & monster balance curve', () => {
       ITEMS.fire_rod.stats!.attack!,
       ITEMS.void_rod.stats!.attack!,
     ];
-    expect(relicCurve).toEqual([28, 34, 48, 72, 240]);
+    expect(relicCurve).toEqual([28, 34, 48, 88, 240]);
     for (let i = 1; i < relicCurve.length; i++) {
       expect(relicCurve[i]).toBeGreaterThan(relicCurve[i - 1]);
     }

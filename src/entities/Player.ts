@@ -236,7 +236,9 @@ export class Player extends Phaser.GameObjects.Container {
     isWalkable?: (nx: number, ny: number) => boolean,
   ): boolean {
     if (this.invulnerableMs > 0 || gameState.hp <= 0) return false;
-    const mitigated = Math.max(1, amount - Math.floor(gameState.getArmorDefense() * 0.6));
+    const armor = Math.max(0, gameState.getArmorDefense());
+    // Diablo 3-style diminishing-returns percentage mitigation: DR = armor / (armor + 50)
+    const mitigated = Math.max(1, Math.round(amount * (50 / (50 + armor))));
     gameState.hp = Math.max(0, gameState.hp - mitigated);
     this.invulnerableMs = 650;
     SFX.playPlayerHurt();

@@ -266,11 +266,11 @@ def hours_to_afford(cost: dict[str, float], income: dict[str, float]) -> tuple[f
 
 
 def gear_coin_cost(level: int) -> int:
-    return int(round(25 * 1.13 ** level / 5) * 5)
+    return int(round(34 * 1.13 ** level / 5) * 5)
 
 
 def island_cost(base: int, owned: int) -> int:
-    return int(round(base * 1.18 ** owned / 5) * 5)
+    return int(round(base * 1.20 ** owned / 5) * 5)
 
 
 def print_lighthouse_tables() -> None:
