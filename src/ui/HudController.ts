@@ -3119,6 +3119,7 @@ export class HudController {
 
     // Right: Item Inspector + Comparison
     const inspectorHtml = this.renderItemInspector();
+    const isViewingStats = this.selectedInspect === null;
 
     return `
       <div class="diablo-layout">
@@ -3139,6 +3140,13 @@ export class HudController {
               <div style="display:flex; justify-content:space-between;"><span>Dungeons</span><strong style="color:#d4a3ff;">${gameState.clearedDungeons.size}/4</strong></div>
             </div>
           </div>
+          <button
+            class="hud-btn ${isViewingStats ? 'gold' : 'primary'}"
+            data-action="view-character-stats"
+            aria-pressed="${isViewingStats ? 'true' : 'false'}"
+            title="Show full character and combat statistics"
+            style="width:100%; padding:4px 10px; font-size:11px; flex-shrink:0;${isViewingStats ? ' filter:drop-shadow(0 0 4px #ffe066);' : ''}"
+          >View Stats</button>
         </div>
 
         <!-- CENTER: INVENTORY GRID -->
@@ -4590,6 +4598,16 @@ export class HudController {
       sortBagBtn.onclick = () => {
         SFX.playUiClick();
         gameState.sortBag();
+      };
+    }
+
+    const viewStatsBtn = this.modalLayer.querySelector<HTMLElement>('[data-action="view-character-stats"]');
+    if (viewStatsBtn) {
+      viewStatsBtn.onclick = () => {
+        SFX.playUiClick();
+        this.selectedInspect = null;
+        this.moveSourceBagIdx = null;
+        this.render();
       };
     }
 

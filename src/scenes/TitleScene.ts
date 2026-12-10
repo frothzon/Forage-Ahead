@@ -98,6 +98,42 @@ interface DustPuff {
   startAlpha: number;
 }
 
+export const TITLE_MODAL_BLOCKED_POINTER_EVENTS = [
+  'pointerdown',
+  'pointerup',
+  'mousedown',
+  'mouseup',
+  'touchstart',
+  'touchend',
+  'touchcancel',
+  'click',
+  'dblclick',
+  'wheel',
+] as const;
+
+/** Returns true while an open title modal or active scene transition should block menu selection. */
+export function isTitleSelectionInputBlocked(
+  settingsOpen: boolean,
+  transitionActive = false,
+): boolean {
+  return settingsOpen || transitionActive;
+}
+
+/** Returns true only when a direct backdrop click (not a window drag-out) should close Settings. */
+export function shouldCloseSettingsBackdropClick(
+  target: unknown,
+  overlayEl: unknown,
+  pressedInsideWindow: boolean,
+  isCapturingGamepad: boolean,
+): boolean {
+  return (
+    Boolean(overlayEl) &&
+    target === overlayEl &&
+    !pressedInsideWindow &&
+    !isCapturingGamepad
+  );
+}
+
 export class TitleScene extends Phaser.Scene {
   private selected: HeroClassId = 'Beastmaster';
   private menuContainer?: Phaser.GameObjects.Container;
@@ -112,10 +148,14 @@ export class TitleScene extends Phaser.Scene {
   private groundY = 0;
   private copySourceSlot: SaveSlotIndex | null = null;
   private splashSkipped = false;
+  private settingsOpen = false;
   private settingsOverlayEl: HTMLElement | null = null;
   private settingsCleanup?: () => void;
   private settingsEscHandler?: (e: KeyboardEvent) => void;
   private capturingControllerAction: ControllerAction | null = null;
+  private canvasContainerLockedByModal = false;
+  private prevCanvasContainerPointerEvents = '';
+  private prevCanvasContainerInert = false;
 
   constructor() {
     super('TitleScene');
@@ -741,7 +781,7 @@ export class TitleScene extends Phaser.Scene {
     };
 
     const onSkip = () => {
-      if (this.splashSkipped) return;
+      if (this.splashSkipped || this.isSettingsModalOpen()) return;
       this.time.removeAllEvents();
       this.tweens.killAll();
       finishToMenu();
@@ -1163,6 +1203,7 @@ export class TitleScene extends Phaser.Scene {
       variant: 'tan',
       fontSize: compact ? '10px' : '11px',
       onClick: () => {
+        if (this.isSelectionInputBlocked()) return;
         SFX.playUiClick();
         this.openTitleSettingsModal();
       },
@@ -1253,7 +1294,7 @@ export class TitleScene extends Phaser.Scene {
         const btnH = compact ? 28 : 34;
 
         const launchSlot = () => {
-          if (transitionManager.isActive) return;
+          if (this.isSelectionInputBlocked()) return;
           this.closeTitleSettingsModal();
           SFX.playUiClick();
           if (gameState.load(slot)) {
@@ -1279,6 +1320,7 @@ export class TitleScene extends Phaser.Scene {
           .setScale(compact ? 0.95 : 1.15)
           .setInteractive({ useHandCursor: true });
         playBtn.on('pointerdown', () => {
+          if (this.isSelectionInputBlocked()) return;
           playBtn.setTexture('sprout_ui/buttons/btn_wide_play_pressed');
           launchSlot();
         });
@@ -1293,6 +1335,7 @@ export class TitleScene extends Phaser.Scene {
           variant: 'tan',
           fontSize: compact ? '9px' : '10px',
           onClick: () => {
+            if (this.isSelectionInputBlocked()) return;
             SFX.playUiClick();
             this.copySourceSlot = isCopySource ? null : slot;
             this.showFileSelectMenu();
@@ -1310,6 +1353,7 @@ export class TitleScene extends Phaser.Scene {
           textColor: '#ffb4bc',
           fontSize: compact ? '9px' : '10px',
           onClick: () => {
+            if (this.isSelectionInputBlocked()) return;
             SFX.playUiClick();
             if (!eraseConfirm) {
               eraseConfirm = true;
@@ -1348,6 +1392,7 @@ export class TitleScene extends Phaser.Scene {
           .setOrigin(0.5);
 
         cardBg.on('pointerdown', () => {
+          if (this.isSelectionInputBlocked()) return;
           SFX.playUiClick();
           if (this.copySourceSlot !== null) {
             gameState.copySlot(this.copySourceSlot, slot);
@@ -1361,6 +1406,8 @@ export class TitleScene extends Phaser.Scene {
         this.menuContainer.add(emptyLabel);
       }
     }
+
+    this.syncSelectionInputState();
 
     if (entrance === 'instant') {
       this.menuContainer.setAlpha(1).setPosition(0, 0).setAngle(0);
@@ -1530,6 +1577,7 @@ export class TitleScene extends Phaser.Scene {
       );
 
       bg.on('pointerdown', () => {
+        if (this.isSelectionInputBlocked()) return;
         SFX.playHotbarSelect();
         this.selected = cls.id;
         refreshCards();
@@ -1551,6 +1599,7 @@ export class TitleScene extends Phaser.Scene {
       variant: 'tan',
       fontSize: compact ? '11px' : '13px',
       onClick: () => {
+        if (this.isSelectionInputBlocked()) return;
         SFX.playUiClick();
         this.showFileSelectMenu();
       },
@@ -1566,7 +1615,7 @@ export class TitleScene extends Phaser.Scene {
       textColor: '#214f26',
       fontSize: compact ? '11px' : '13px',
       onClick: () => {
-        if (transitionManager.isActive) return;
+        if (this.isSelectionInputBlocked()) return;
         this.closeTitleSettingsModal();
         SFX.playUiClick();
         SFX.playPortalWarp();
@@ -1583,6 +1632,7 @@ export class TitleScene extends Phaser.Scene {
     });
 
     this.menuContainer.add([backBtn.container, startBtn.container]);
+    this.syncSelectionInputState();
 
     this.tweens.add({
       targets: this.menuContainer,
@@ -1593,9 +1643,87 @@ export class TitleScene extends Phaser.Scene {
     });
   }
 
+  public isSettingsModalOpen(): boolean {
+    return this.settingsOpen || this.settingsOverlayEl !== null;
+  }
+
+  private isSelectionInputBlocked(): boolean {
+    return isTitleSelectionInputBlocked(this.isSettingsModalOpen(), transitionManager.isActive);
+  }
+
+  private setContainerChildrenInputEnabled(
+    container: Phaser.GameObjects.Container | undefined,
+    enabled: boolean,
+  ): void {
+    if (!container || !Array.isArray(container.list)) return;
+    for (const child of container.list) {
+      const candidate = child as Phaser.GameObjects.GameObject & {
+        input?: { enabled: boolean } | null;
+        list?: Phaser.GameObjects.GameObject[];
+      };
+      if (candidate.input) {
+        if (enabled) {
+          this.input?.enable(candidate);
+        } else {
+          this.input?.disable(candidate, true);
+        }
+      }
+      if (Array.isArray(candidate.list)) {
+        this.setContainerChildrenInputEnabled(
+          child as Phaser.GameObjects.Container,
+          enabled,
+        );
+      }
+    }
+  }
+
+  private setUnderlyingCanvasContainerLocked(locked: boolean): void {
+    if (typeof document === 'undefined') return;
+    const gameContainer = document.getElementById('game-container') as
+      | (HTMLElement & { inert?: boolean })
+      | null;
+    if (!gameContainer) return;
+
+    if (locked) {
+      if (!this.canvasContainerLockedByModal) {
+        this.prevCanvasContainerPointerEvents = gameContainer.style.pointerEvents ?? '';
+        this.prevCanvasContainerInert = Boolean(gameContainer.inert);
+        this.canvasContainerLockedByModal = true;
+      }
+      gameContainer.style.pointerEvents = 'none';
+      gameContainer.inert = true;
+      gameContainer.setAttribute?.('inert', '');
+    } else if (this.canvasContainerLockedByModal) {
+      gameContainer.style.pointerEvents = this.prevCanvasContainerPointerEvents;
+      gameContainer.inert = this.prevCanvasContainerInert;
+      if (!this.prevCanvasContainerInert) {
+        gameContainer.removeAttribute?.('inert');
+      }
+      this.canvasContainerLockedByModal = false;
+    }
+  }
+
+  private syncSelectionInputState(): void {
+    const enabled = !this.isSettingsModalOpen();
+    if (this.input) {
+      this.input.enabled = enabled;
+      if (!enabled) {
+        this.input.resetCursor?.();
+      }
+      if (this.input.keyboard) {
+        this.input.keyboard.enabled = enabled;
+      }
+    }
+    this.setContainerChildrenInputEnabled(this.menuContainer, enabled);
+    this.setUnderlyingCanvasContainerLocked(!enabled);
+  }
+
   private openTitleSettingsModal(): void {
-    if (typeof document === 'undefined' || this.settingsOverlayEl) return;
+    if (typeof document === 'undefined' || this.isSettingsModalOpen()) return;
     ensureSettingsPanelStyles();
+
+    this.settingsOpen = true;
+    this.syncSelectionInputState();
 
     const root = document.getElementById('hud-root') ?? document.body;
     const overlay = document.createElement('div');
@@ -1615,7 +1743,7 @@ export class TitleScene extends Phaser.Scene {
     `;
 
     overlay.innerHTML = `
-      <div class="hud-panel-wood" id="title-settings-window" style="width:min(860px, 94vw); height:min(620px, 88vh); display:flex; flex-direction:column; padding:10px 12px; gap:8px; position:relative; box-sizing:border-box;">
+      <div class="hud-panel-wood" id="title-settings-window" tabindex="-1" style="width:min(860px, 94vw); height:min(620px, 88vh); display:flex; flex-direction:column; padding:10px 12px; gap:8px; position:relative; box-sizing:border-box;">
         <div class="hud-panel-inset" style="padding:6px 12px; display:flex; align-items:center; justify-content:space-between; gap:10px; flex-shrink:0;">
           <span style="font-family:'SproutLandsDisplay','SproutLandsUI',monospace; font-size:15px; font-weight:800; color:#ffe596; letter-spacing:0.6px;">SETTINGS</span>
           <button type="button" class="hud-btn tan" id="title-settings-close" style="padding:2px 10px; font-size:11px;">✕ Close</button>
@@ -1624,26 +1752,58 @@ export class TitleScene extends Phaser.Scene {
       </div>
     `;
 
+    const windowEl = overlay.querySelector<HTMLElement>('#title-settings-window');
+    let pressedInsideWindow = false;
+    const markPressOrigin = (e: Event) => {
+      pressedInsideWindow = e.target !== overlay;
+    };
+    overlay.addEventListener('pointerdown', markPressOrigin, true);
+    overlay.addEventListener('mousedown', markPressOrigin, true);
+    overlay.addEventListener('touchstart', markPressOrigin, true);
+
+    const stopPropagation = (e: Event) => {
+      e.stopPropagation();
+    };
+    for (const evt of TITLE_MODAL_BLOCKED_POINTER_EVENTS) {
+      overlay.addEventListener(evt, stopPropagation);
+      windowEl?.addEventListener(evt, stopPropagation);
+    }
+
     overlay.addEventListener('click', (e) => {
-      if (e.target === overlay && !gamepadManager.isCapturing()) {
+      e.preventDefault();
+      e.stopPropagation();
+      const wasInsideWindow = pressedInsideWindow;
+      pressedInsideWindow = false;
+      if (
+        shouldCloseSettingsBackdropClick(
+          e.target,
+          overlay,
+          wasInsideWindow,
+          gamepadManager.isCapturing(),
+        )
+      ) {
         SFX.playUiClose();
         this.closeTitleSettingsModal();
       }
     });
 
     const closeBtn = overlay.querySelector<HTMLButtonElement>('#title-settings-close');
-    closeBtn?.addEventListener('click', () => {
+    closeBtn?.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
       SFX.playUiClose();
       this.closeTitleSettingsModal();
     });
 
     root.appendChild(overlay);
     this.settingsOverlayEl = overlay;
+    windowEl?.focus?.({ preventScroll: true });
 
     if (typeof window !== 'undefined') {
       this.settingsEscHandler = (e: KeyboardEvent) => {
         if (e.key === 'Escape' && !gamepadManager.isCapturing()) {
           e.preventDefault();
+          e.stopPropagation();
           SFX.playUiClose();
           this.closeTitleSettingsModal();
         }
@@ -1677,6 +1837,7 @@ export class TitleScene extends Phaser.Scene {
   }
 
   private closeTitleSettingsModal(): void {
+    const wasOpen = this.isSettingsModalOpen() || this.canvasContainerLockedByModal;
     this.settingsCleanup?.();
     this.settingsCleanup = undefined;
     this.capturingControllerAction = null;
@@ -1688,5 +1849,10 @@ export class TitleScene extends Phaser.Scene {
 
     this.settingsOverlayEl?.remove();
     this.settingsOverlayEl = null;
+    this.settingsOpen = false;
+
+    if (wasOpen) {
+      this.syncSelectionInputState();
+    }
   }
 }
