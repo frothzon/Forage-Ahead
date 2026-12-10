@@ -65,7 +65,7 @@ export class Player extends Phaser.GameObjects.Container {
       def && (!def.equipSlot && def.category !== 'gadget' ? (gameState.inventory[itemId] ?? 0) > 0 : true);
     const texKey = def && hasQty ? def.iconKey ?? '' : '';
 
-    const hideForAction = this.isActionLocked || this.swingTimerMs > 0 || this.isDashing;
+    const hideForAction = this.isActionLocked || this.swingTimerMs > 0 || this.isDashing || this.fishingHold;
     if (!hideForAction && texKey && this.scene.textures.exists(texKey)) {
       if (this.heldItemKey !== texKey) {
         this.heldItemKey = texKey;
