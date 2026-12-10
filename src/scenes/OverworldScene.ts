@@ -649,7 +649,7 @@ export class OverworldScene extends Phaser.Scene {
     this.weather = new WeatherSystem(this);
     this.ocean = new OceanSystem(this);
     this.shoreline = new ShorelineSystem(this);
-    this.shoreline.rebuild(this.terrainGrid, WORLD_TILES);
+    this.shoreline.rebuild(this.terrainGrid, this.terrainLayer, WORLD_TILES);
     this.populateOwnedWorld();
 
     // Ensure player is never overlapping any restored/spawned solid node
@@ -900,7 +900,7 @@ export class OverworldScene extends Phaser.Scene {
         chunk.dirty = false;
       }
     }
-    this.shoreline?.rebuild(this.terrainGrid, WORLD_TILES);
+    this.shoreline?.rebuild(this.terrainGrid, this.terrainLayer, WORLD_TILES);
   }
 
   private stampTileFreckles(tx: number, ty: number, biome: TerrainType): void {
