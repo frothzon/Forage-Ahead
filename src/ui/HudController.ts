@@ -2334,11 +2334,14 @@ export class HudController {
   }
 
   private applyMobileTextOutlines(container: HTMLElement): void {
-    if (!this.isTouchDevice() && this.hudScale >= 0.999) return;
+    if (typeof window === 'undefined' || typeof window.getComputedStyle !== 'function') return;
     const skipSelector = '.hotbar-slot-num, .hotbar-slot-count, .hud-btn, .ledger-tab-btn, .touch-act-btn, .map-you-badge';
     const els = container.querySelectorAll<HTMLElement>('*');
-    els.forEach((el) => {
-      if (el.closest(skipSelector) || el.style.textShadow) return;
+    // Batch all style reads before writes to prevent forced synchronous layout thrashing
+    const updates: Array<{ el: HTMLElement; shadow: string }> = [];
+    for (let idx = 0; idx < els.length; idx++) {
+      const el = els[idx];
+      if (el.closest(skipSelector) || el.style.textShadow) continue;
       let hasText = false;
       for (let i = 0; i < el.childNodes.length; i++) {
         const n = el.childNodes[i];
@@ -2347,20 +2350,22 @@ export class HudController {
           break;
         }
       }
-      if (!hasText) return;
-      const m = getComputedStyle(el).color.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/);
-      if (!m) return;
+      if (!hasText) continue;
+      const m = window.getComputedStyle(el).color.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/);
+      if (!m) continue;
       const r = Number(m[1]);
       const g = Number(m[2]);
       const b = Number(m[3]);
       const lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
-      const mixTarget = lum < 0.45 ? 255 : 0;
-      const or = Math.round((r + mixTarget) / 2);
-      const og = Math.round((g + mixTarget) / 2);
-      const ob = Math.round((b + mixTarget) / 2);
-      const oc = `rgb(${or}, ${og}, ${ob})`;
-      el.style.textShadow = `0.75px 0 0 ${oc}, -0.75px 0 0 ${oc}, 0 0.75px 0 ${oc}, 0 -0.75px 0 ${oc}`;
-    });
+      const oc = lum < 0.48 ? 'rgba(255, 248, 232, 0.55)' : 'rgba(24, 13, 6, 0.92)';
+      updates.push({
+        el,
+        shadow: `1px 0 0 ${oc}, -1px 0 0 ${oc}, 0 1px 0 ${oc}, 0 -1px 0 ${oc}`,
+      });
+    }
+    for (let i = 0; i < updates.length; i++) {
+      updates[i].el.style.textShadow = updates[i].shadow;
+    }
   }
 
   public render(): void {
@@ -3825,7 +3830,14 @@ export class HudController {
               .map((o) => {
                 const cur = gameState.getObjectiveProgress(q.id, o);
                 const done = cur >= o.count;
-                return `<div style="display:flex; justify-content:space-between; font-size:11px; color:${done ? '#8ef5a7' : '#d2e2f2'};"><span>${done ? '✓ ' : '• '}${o.label}</span><strong>${cur}/${o.count}</strong></div>`;
+                const objColor = tracked
+                  ? done
+                    ? '#216b2b'
+                    : '#3b2316'
+                  : done
+                    ? '#8ef5a7'
+                    : '#d2e2f2';
+                return `<div style="display:flex; justify-content:space-between; font-size:11px; color:${objColor};"><span>${done ? '✓ ' : '• '}${o.label}</span><strong>${cur}/${o.count}</strong></div>`;
               })
               .join('');
             const rewardsText = [
