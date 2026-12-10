@@ -81,6 +81,34 @@ export class Player extends Phaser.GameObjects.Container {
 
   private lastHeldFacing: Direction | null = null;
   private lastAnimReq = '';
+  public fishingHold = false;
+
+  public setFishingPose(active: boolean): void {
+    this.fishingHold = active;
+    if (active) {
+      this.heldItemSprite.setVisible(false);
+      this.playHeroAnim('fishing_cast', true);
+    } else {
+      this.syncHeldItem();
+      if (!this.isActionLocked) {
+        this.playHeroAnim('idle', true);
+      }
+    }
+  }
+
+  /** Returns the world-space tip of the fishing pole in the hero's `fishing_cast` pose. */
+  public getFishingPoleTipWorldPos(): { x: number; y: number } {
+    switch (this.facing) {
+      case 'left':
+        return { x: this.x - 15, y: this.y - 10 };
+      case 'right':
+        return { x: this.x + 15, y: this.y - 10 };
+      case 'up':
+        return { x: this.x + 3, y: this.y - 20 };
+      default:
+        return { x: this.x + 4, y: this.y + 6 };
+    }
+  }
 
   private positionHeldItem(): void {
     if (!this.heldItemSprite.visible) return;
@@ -396,7 +424,12 @@ export class Player extends Phaser.GameObjects.Container {
       }
     } else if (!this.isActionLocked) {
       this.footstepTimerMs = 60;
-      this.playHeroAnim('idle');
+      if (this.fishingHold) {
+        this.heldItemSprite.setVisible(false);
+        this.playHeroAnim('fishing_cast');
+      } else {
+        this.playHeroAnim('idle');
+      }
     }
 
     // If ever wedged on a shoreline/edge (e.g. from knockback), nudge back onto safe walkable ground

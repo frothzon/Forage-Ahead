@@ -4099,6 +4099,7 @@ export class OverworldScene extends Phaser.Scene {
 
         this.fishingIdle = true;
         this.player.startAction('fishing_cast', 350, castX - this.player.x, castY - this.player.y, 260);
+        this.player.setFishingPose(true);
         this.fishingBobber?.destroy();
         this.fishingBobber = this.add.sprite(castX, castY, 'extras/Fishing bobber').setDepth(castY);
         this.fishingBobber.play('prop_bobber');
@@ -4113,6 +4114,7 @@ export class OverworldScene extends Phaser.Scene {
       const castY = targetSpot.y;
       this.fishingPending = true;
       this.player.startAction('fishing_cast', 1600, castX - this.player.x, castY - this.player.y, 1550);
+      this.player.setFishingPose(true);
       this.fishingBobber?.destroy();
       this.fishingBobber = this.add.sprite(castX, castY, 'extras/Fishing bobber').setDepth(castY);
       this.fishingBobber.play('prop_bobber');
@@ -4153,6 +4155,7 @@ export class OverworldScene extends Phaser.Scene {
         this.fishingMinigame.start(
           (caught) => {
             this.hud.setFishingMode(false);
+            this.player.setFishingPose(false);
             this.fishingBobber?.destroy();
             this.fishingBobber = undefined;
             this.fishingLine?.destroy();
@@ -5327,7 +5330,7 @@ export class OverworldScene extends Phaser.Scene {
     const bobber = this.fishingBobber;
     if (bobber && bobber.active) {
       this.ocean.spawnRipple(bobber.x, bobber.y, 8, 0.45);
-      const tip = this.player.getHeldItemTipWorldPos();
+      const tip = this.player.getFishingPoleTipWorldPos();
       this.tweens.killTweensOf(bobber);
       this.tweens.add({
         targets: bobber,
@@ -5345,12 +5348,14 @@ export class OverworldScene extends Phaser.Scene {
             this.fishingLine?.destroy();
             this.fishingLine = undefined;
           }
+          this.player.setFishingPose(false);
         },
       });
     } else {
       this.fishingBobber = undefined;
       this.fishingLine?.destroy();
       this.fishingLine = undefined;
+      this.player.setFishingPose(false);
     }
   }
 
@@ -6737,7 +6742,7 @@ export class OverworldScene extends Phaser.Scene {
       if (!this.fishingLine) {
         this.fishingLine = this.add.graphics().setDepth(5250);
       }
-      const tip = this.player.getHeldItemTipWorldPos();
+      const tip = this.player.getFishingPoleTipWorldPos();
       const rodX = tip.x;
       const rodY = tip.y;
       const bx = this.fishingBobber.x;
