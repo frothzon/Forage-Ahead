@@ -4100,11 +4100,7 @@ export class OverworldScene extends Phaser.Scene {
         this.fishingIdle = true;
         this.player.startAction('fishing_cast', 350, castX - this.player.x, castY - this.player.y, 260);
         this.player.setFishingPose(true);
-        this.fishingBobber?.destroy();
-        this.fishingBobber = this.add.sprite(castX, castY, 'extras/Fishing bobber').setDepth(castY);
-        this.fishingBobber.play('prop_bobber');
-        this.fishingSplashTimerMs = 850;
-        this.ocean.spawnSplash(castX, castY, 0.85);
+        this.launchFishingBobberArc(castX, castY, 0.85);
         SFX.playFishCast();
         return;
       }
@@ -4115,11 +4111,7 @@ export class OverworldScene extends Phaser.Scene {
       this.fishingPending = true;
       this.player.startAction('fishing_cast', 1600, castX - this.player.x, castY - this.player.y, 1550);
       this.player.setFishingPose(true);
-      this.fishingBobber?.destroy();
-      this.fishingBobber = this.add.sprite(castX, castY, 'extras/Fishing bobber').setDepth(castY);
-      this.fishingBobber.play('prop_bobber');
-      this.fishingSplashTimerMs = 850;
-      this.ocean.spawnSplash(castX, castY, 1.0);
+      this.launchFishingBobberArc(castX, castY, 1.0);
       SFX.playFishCast();
 
       this.time.delayedCall(550, () => {
@@ -5322,6 +5314,40 @@ export class OverworldScene extends Phaser.Scene {
       .setStrokeStyle(1.4, color, 0.9)
       .setFillStyle(color, 0.14)
       .setVisible(true);
+  }
+
+  private launchFishingBobberArc(castX: number, castY: number, splashIntensity: number): void {
+    this.fishingBobber?.destroy();
+    const startTip = this.player.getFishingPoleTipWorldPos();
+    const bobber = this.add
+      .sprite(startTip.x, startTip.y, 'extras/Fishing bobber', 0)
+      .setScale(0.75)
+      .setDepth(Math.max(startTip.y, castY) + 4);
+    this.fishingBobber = bobber;
+    this.fishingSplashTimerMs = 850;
+
+    const arcPeak = 18 + Math.min(10, Math.hypot(castX - startTip.x, castY - startTip.y) * 0.16);
+    const progress = { t: 0 };
+    this.tweens.add({
+      targets: progress,
+      t: 1,
+      duration: 260,
+      ease: 'Sine.Out',
+      onUpdate: () => {
+        if (!bobber.active) return;
+        const t = progress.t;
+        const bx = Phaser.Math.Linear(startTip.x, castX, t);
+        const by = Phaser.Math.Linear(startTip.y, castY, t) - 4 * arcPeak * t * (1 - t);
+        bobber.setPosition(bx, by);
+        bobber.setScale(0.75 + 0.25 * t);
+      },
+      onComplete: () => {
+        if (!bobber.active) return;
+        bobber.setPosition(castX, castY).setScale(1).setDepth(castY);
+        bobber.play('prop_bobber');
+        this.ocean.spawnSplash(castX, castY, splashIntensity);
+      },
+    });
   }
 
   private cancelIdleFishing(): void {

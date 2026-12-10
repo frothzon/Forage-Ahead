@@ -103,14 +103,15 @@ export class Player extends Phaser.GameObjects.Container {
 
   /**
    * Computes and caches the exact pixel coordinate of the fishing pole tip
-   * on the last frame of the current `fishing_cast` animation, in world space.
+   * on the currently displayed animation frame, in world space.
    */
   public getFishingPoleTipWorldPos(): { x: number; y: number } {
-    const animKey = `hero_${gameState.heroClass}_fishing_cast_${this.facing}`;
-    const cacheKey = `${animKey}:${this.facing}`;
+    const texKey = this.sprite.texture?.key ?? '';
+    const frameName = String(this.sprite.frame?.name ?? '');
+    const cacheKey = `${texKey}:${frameName}:${this.facing}`;
     let offset = Player.fishingTipCache.get(cacheKey);
     if (!offset) {
-      offset = this.computeFishingPoleTipOffset(animKey);
+      offset = this.computeFishingPoleTipOffsetForCurrentFrame();
       Player.fishingTipCache.set(cacheKey, offset);
     }
     return {
@@ -119,7 +120,7 @@ export class Player extends Phaser.GameObjects.Container {
     };
   }
 
-  private computeFishingPoleTipOffset(animKey: string): { dx: number; dy: number } {
+  private computeFishingPoleTipOffsetForCurrentFrame(): { dx: number; dy: number } {
     const fallback: Record<Direction, { dx: number; dy: number }> = {
       left: { dx: -15, dy: -4 },
       right: { dx: 15, dy: -4 },
@@ -127,12 +128,8 @@ export class Player extends Phaser.GameObjects.Container {
       down: { dx: 4, dy: 10 },
     };
     if (typeof document === 'undefined') return fallback[this.facing];
-    const anim = this.scene.anims.get(animKey);
-    const lastAnimFrame = anim?.frames?.[anim.frames.length - 1];
-    if (!lastAnimFrame) return fallback[this.facing];
-
-    const tex = this.scene.textures.get(lastAnimFrame.textureKey);
-    const frame = tex?.get(lastAnimFrame.textureFrame);
+    const tex = this.sprite.texture;
+    const frame = this.sprite.frame;
     const srcImg = tex?.getSourceImage() as CanvasImageSource | null;
     if (!frame || !srcImg || frame.cutWidth <= 0 || frame.cutHeight <= 0) {
       return fallback[this.facing];
