@@ -98,6 +98,7 @@ import {
   type SpotLightSource,
 } from '../world/LightingSystem';
 import { OceanSystem } from '../world/OceanSystem';
+import { ShorelineSystem } from '../world/ShorelineSystem';
 import { ResourceNode, type NodeKind } from '../world/ResourceNode';
 import { ensureCleanTilesets } from '../world/TilesetCleaner';
 import { WeatherSystem, type WeatherKind } from '../world/WeatherSystem';
@@ -403,6 +404,7 @@ export class OverworldScene extends Phaser.Scene {
   private hud!: HudController;
   private lighting!: LightingSystem;
   private ocean!: OceanSystem;
+  private shoreline!: ShorelineSystem;
   private weather!: WeatherSystem;
   private cameraRig!: CameraRig;
   private fx!: EffectSequencer;
@@ -646,6 +648,8 @@ export class OverworldScene extends Phaser.Scene {
     this.lighting = new LightingSystem(this);
     this.weather = new WeatherSystem(this);
     this.ocean = new OceanSystem(this);
+    this.shoreline = new ShorelineSystem(this);
+    this.shoreline.rebuild(this.terrainGrid, WORLD_TILES);
     this.populateOwnedWorld();
 
     // Ensure player is never overlapping any restored/spawned solid node
@@ -737,6 +741,7 @@ export class OverworldScene extends Phaser.Scene {
       this.lighting.destroy();
       this.weather.destroy();
       this.ocean.destroy();
+      this.shoreline?.destroy();
       this.critters.destroy();
       this.fishingLine?.destroy();
       this.fishingLine = undefined;
@@ -895,6 +900,7 @@ export class OverworldScene extends Phaser.Scene {
         chunk.dirty = false;
       }
     }
+    this.shoreline?.rebuild(this.terrainGrid, WORLD_TILES);
   }
 
   private stampTileFreckles(tx: number, ty: number, biome: TerrainType): void {
@@ -7023,6 +7029,7 @@ export class OverworldScene extends Phaser.Scene {
     this.syncBiomeFromPlayer();
     const { nightFactor } = this.lighting.getAmbientColor();
     this.ocean.update(dt, this.weather.wind, nightFactor);
+    this.shoreline?.update(this.weather.wind, nightFactor);
     this.weather.update(dt, nightFactor);
     this.critters.update(
       dt,
