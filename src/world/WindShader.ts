@@ -108,20 +108,82 @@ export class WindSwayPipeline extends Phaser.Renderer.WebGL.Pipelines.MultiPipel
   }
 }
 
+const hookedPipelines = new WeakSet<object>();
+
 export function ensureWindPipelineRegistered(scene: Phaser.Scene): boolean {
   const renderer = scene.game.renderer;
   if (!(renderer instanceof Phaser.Renderer.WebGL.WebGLRenderer)) return false;
-  if (!renderer.pipelines.has(WIND_PIPELINE_KEY)) {
-    renderer.pipelines.add(WIND_PIPELINE_KEY, new WindSwayPipeline(scene.game));
+  const multi = renderer.pipelines.MULTI_PIPELINE;
+  if (multi && !hookedPipelines.has(multi)) {
+    hookedPipelines.add(multi);
+    const origBatchQuad = multi.batchQuad.bind(multi);
+    multi.batchQuad = function (
+      gameObject: Phaser.GameObjects.GameObject | null,
+      x0: number,
+      y0: number,
+      x1: number,
+      y1: number,
+      x2: number,
+      y2: number,
+      x3: number,
+      y3: number,
+      u0: number,
+      v0: number,
+      u1: number,
+      v1: number,
+      tintTL: number,
+      tintTR: number,
+      tintBL: number,
+      tintBR: number,
+      tintEffect: number | boolean,
+      texture?: Phaser.Renderer.WebGL.Wrappers.WebGLTextureWrapper,
+      unit?: number,
+    ): boolean {
+      if (windSwayEnabled && gameObject) {
+        const cfg = (gameObject as unknown as { _windCfg?: WindConfig })._windCfg;
+        if (cfg) {
+          const t = this.game.loop.time * 0.001;
+          const gust =
+            Math.sin(t * 2.1 + cfg.phase) * 0.72 +
+            Math.sin(t * 3.8 + cfg.phase * 1.35) * 0.28 +
+            globalWindDirX * 0.35;
+          const zoom = gameObject.scene?.cameras?.main?.zoom ?? 1;
+          const swayDx = gust * cfg.swayPixels * globalWindStrength * zoom;
+          x0 += swayDx;
+          x3 += swayDx;
+        }
+      }
+      return origBatchQuad(
+        gameObject,
+        x0,
+        y0,
+        x1,
+        y1,
+        x2,
+        y2,
+        x3,
+        y3,
+        u0,
+        v0,
+        u1,
+        v1,
+        tintTL,
+        tintTR,
+        tintBL,
+        tintBR,
+        tintEffect,
+        texture,
+        unit,
+      );
+    };
   }
   return true;
 }
 
 /**
- * Applies the batched WebGL wind sway pipeline to a plant/crop/tree sprite.
- * Offsets only the top two vertices so the bottom/roots remain 100% anchored while the canopy sways.
- * Trees use a dampened pixel sway (~1.35 world px) so they look heavy & sturdy,
- * whereas bushes/crops sway more visibly (~2.8–3.0 world px).
+ * Applies batched WebGL wind sway directly inside Phaser's default MultiPipeline
+ * so swaying foliage shares the exact same WebGL batch as terrain, rocks, and characters
+ * with zero pipeline switches or batch flushes.
  */
 export function applyWindShader(
   target: Phaser.GameObjects.Image | Phaser.GameObjects.Sprite,
@@ -129,6 +191,7 @@ export function applyWindShader(
   phase: number,
 ): void {
   if (!ensureWindPipelineRegistered(target.scene)) return;
-  windConfigs.set(target, { swayPixels, phase });
-  target.setPipeline(WIND_PIPELINE_KEY);
+  const cfg: WindConfig = { swayPixels, phase };
+  windConfigs.set(target, cfg);
+  (target as unknown as { _windCfg?: WindConfig })._windCfg = cfg;
 }

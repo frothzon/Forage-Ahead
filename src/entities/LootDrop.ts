@@ -5,45 +5,50 @@ import { SFX } from '../core/SoundFX';
 import { spawnRollingHarvestText } from './CombatHelpers';
 import { playSpawnGrowAndJello } from '../vfx/SpawnJuice';
 
-const LOOT_AURA_FRAG = `
-#ifdef GL_FRAGMENT_PRECISION_HIGH
-precision highp float;
-#else
-precision mediump float;
-#endif
+const LOOT_GLOW_TEX = '_loot_glow_radial';
+const LOOT_BEAM_TEX = '_loot_beam_pillar';
 
-varying vec2 outTexCoord;
-uniform float uTime;
-uniform vec3 uColor;
-uniform float uStrength;
-uniform float uBeam;
-
-void main() {
-  vec2 uv = outTexCoord;
-  // Item sits near bottom-center (0.5, 0.86)
-  vec2 d = vec2((uv.x - 0.5) * 1.1, (uv.y - 0.86) * 2.6);
-  float dist = length(d);
-  float pulse = 0.85 + 0.15 * sin(uTime * 3.4);
-  float radial = clamp(1.0 - dist * 2.1, 0.0, 1.0);
-  radial = radial * radial * uStrength * pulse;
-
-  float beam = 0.0;
-  if (uBeam > 0.5 && uv.y <= 0.88) {
-    float dx = abs(uv.x - 0.5);
-    float core = clamp(1.0 - dx * 12.0, 0.0, 1.0);
-    core = core * core;
-    float halo = clamp(1.0 - dx * 4.2, 0.0, 1.0);
-    halo = halo * halo * 0.55;
-    float heightFade = smoothstep(0.0, 0.72, uv.y) * smoothstep(0.92, 0.78, uv.y);
-    float shimmer = 0.82 + 0.18 * sin(uv.y * 22.0 + uTime * 4.8);
-    beam = (core * 0.95 + halo) * heightFade * shimmer * uStrength;
+function ensureLootAuraTextures(scene: Phaser.Scene): void {
+  if (!scene.textures.exists(LOOT_GLOW_TEX)) {
+    const c = scene.textures.createCanvas(LOOT_GLOW_TEX, 32, 32);
+    if (c) {
+      const ctx = c.getContext();
+      const grad = ctx.createRadialGradient(16, 16, 1, 16, 16, 15);
+      grad.addColorStop(0, 'rgba(255,255,255,0.95)');
+      grad.addColorStop(0.45, 'rgba(255,255,255,0.45)');
+      grad.addColorStop(1, 'rgba(255,255,255,0)');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, 32, 32);
+      c.refresh();
+    }
   }
+  if (!scene.textures.exists(LOOT_BEAM_TEX)) {
+    const c = scene.textures.createCanvas(LOOT_BEAM_TEX, 24, 64);
+    if (c) {
+      const ctx = c.getContext();
+      // Vertical Diablo-style light pillar with bright core and soft halo
+      const hGrad = ctx.createLinearGradient(0, 0, 0, 64);
+      hGrad.addColorStop(0, 'rgba(255,255,255,0)');
+      hGrad.addColorStop(0.55, 'rgba(255,255,255,0.75)');
+      hGrad.addColorStop(0.86, 'rgba(255,255,255,0.95)');
+      hGrad.addColorStop(1, 'rgba(255,255,255,0)');
 
-  float alpha = clamp(radial * 0.75 + beam * 0.88, 0.0, 0.95);
-  vec3 col = mix(uColor, vec3(1.0, 0.98, 0.86), clamp(beam * 0.55, 0.0, 0.7));
-  gl_FragColor = vec4(col * alpha, alpha);
+      const wGrad = ctx.createLinearGradient(0, 0, 24, 0);
+      wGrad.addColorStop(0, 'rgba(255,255,255,0)');
+      wGrad.addColorStop(0.32, 'rgba(255,255,255,0.45)');
+      wGrad.addColorStop(0.5, 'rgba(255,255,255,1)');
+      wGrad.addColorStop(0.68, 'rgba(255,255,255,0.45)');
+      wGrad.addColorStop(1, 'rgba(255,255,255,0)');
+
+      ctx.fillStyle = wGrad;
+      ctx.fillRect(0, 0, 24, 64);
+      ctx.globalCompositeOperation = 'destination-in';
+      ctx.fillStyle = hGrad;
+      ctx.fillRect(0, 0, 24, 64);
+      c.refresh();
+    }
+  }
 }
-`;
 
 export class LootDrop extends Phaser.GameObjects.Container {
   public readonly itemId: string;
@@ -52,7 +57,10 @@ export class LootDrop extends Phaser.GameObjects.Container {
   private iconObj: Phaser.GameObjects.Image | Phaser.GameObjects.Arc;
   private shadowObj: Phaser.GameObjects.Image | Phaser.GameObjects.Ellipse;
   private glowRing?: Phaser.GameObjects.Arc;
-  private auraShader?: Phaser.GameObjects.Shader;
+  private auraGlow?: Phaser.GameObjects.Image;
+  private auraBeam?: Phaser.GameObjects.Image;
+  private auraBaseAlpha = 0.32;
+  private auraPhase = Math.random() * Math.PI * 2;
   private badgeText?: Phaser.GameObjects.Text;
   private rarity: ItemRarity = 'common';
   private ageMs = 0;
@@ -92,23 +100,25 @@ export class LootDrop extends Phaser.GameObjects.Container {
     const isLegendary = rarity === 'epic' || rarity === 'relic';
     const isRare = rarity === 'rare';
 
-    // Shader-driven glow (faint white, golden for rare, Diablo light-pillar for epic/relic)
-    if (scene.game.renderer instanceof Phaser.Renderer.WebGL.WebGLRenderer) {
-      const col = isLegendary
-        ? { x: 1.0, y: 0.86, z: 0.30 }
-        : isRare
-          ? { x: 1.0, y: 0.80, z: 0.22 }
-          : { x: 0.94, y: 0.97, z: 1.0 };
-      const baseShader = new Phaser.Display.BaseShader('loot_aura', LOOT_AURA_FRAG, undefined, {
-        uTime: { type: '1f', value: Math.random() * 6.28 },
-        uColor: { type: '3f', value: col },
-        uStrength: { type: '1f', value: isLegendary ? 1.0 : isRare ? 0.72 : 0.36 },
-        uBeam: { type: '1f', value: isLegendary ? 1.0 : 0.0 },
-      });
-      this.auraShader = scene.add
-        .shader(baseShader, 0, 4, 24, 64)
-        .setOrigin(0.5, 0.88);
-      this.add(this.auraShader);
+    // Batched sprite-based glow & Diablo light-pillar (replaces per-drop WebGL Shader to prevent batch breaks)
+    ensureLootAuraTextures(scene);
+    const tintCol = isLegendary ? 0xffdb4d : isRare ? 0xffcc38 : 0xf0f7ff;
+    this.auraBaseAlpha = isLegendary ? 0.68 : isRare ? 0.5 : 0.26;
+    if (scene.textures.exists(LOOT_GLOW_TEX)) {
+      this.auraGlow = scene.add
+        .image(0, 3, LOOT_GLOW_TEX)
+        .setTint(tintCol)
+        .setScale(isLegendary ? 0.82 : isRare ? 0.72 : 0.56, isLegendary ? 0.52 : 0.44)
+        .setAlpha(this.auraBaseAlpha);
+      this.add(this.auraGlow);
+    }
+    if (isLegendary && scene.textures.exists(LOOT_BEAM_TEX)) {
+      this.auraBeam = scene.add
+        .image(0, 4, LOOT_BEAM_TEX)
+        .setOrigin(0.5, 0.88)
+        .setTint(0xffe680)
+        .setAlpha(0.75);
+      this.add(this.auraBeam);
     }
 
     if (isRare || isLegendary) {
@@ -179,10 +189,22 @@ export class LootDrop extends Phaser.GameObjects.Container {
   public updateDrop(dtMs: number, playerX: number, playerY: number): boolean {
     if (this.collected) return true;
     this.ageMs += dtMs;
-    if (this.auraShader) {
-      this.auraShader.setUniform('uTime.value', (this.scene.time.now * 0.001) % 628.3185);
-    }
     const dt = Math.min(0.05, dtMs / 1000);
+    const camView = this.scene.cameras?.main?.worldView;
+    const onScreen =
+      !camView ||
+      (this.x >= camView.x - 24 &&
+        this.x <= camView.right + 24 &&
+        this.y >= camView.y - 24 &&
+        this.y <= camView.bottom + 24);
+    if (this.visible !== onScreen) {
+      this.setVisible(onScreen);
+    }
+    if (onScreen && (this.auraGlow || this.auraBeam)) {
+      const pulse = 0.85 + 0.15 * Math.sin(this.ageMs * 0.0034 + this.auraPhase);
+      if (this.auraGlow) this.auraGlow.setAlpha(this.auraBaseAlpha * pulse);
+      if (this.auraBeam) this.auraBeam.setAlpha(0.75 * pulse).setScale(0.92 + 0.12 * pulse, 1);
+    }
 
     // 2.5D Parabolic Z-bounce on spawn
     if (this.bouncesLeft > 0 || this.zHeight > 0.1) {
@@ -213,8 +235,8 @@ export class LootDrop extends Phaser.GameObjects.Container {
       if (this.ageMs < 240) return false;
     }
 
-    // Idle shimmer for rare/epic/relic drops
-    if (this.rarity === 'rare' || this.rarity === 'epic' || this.rarity === 'relic') {
+    // Idle shimmer for rare/epic/relic drops (camera-culled & batched on shared additive depth)
+    if (onScreen && (this.rarity === 'rare' || this.rarity === 'epic' || this.rarity === 'relic')) {
       if (this.glowRing) {
         const pulse = 0.85 + 0.2 * Math.sin(this.ageMs * 0.006);
         this.glowRing.setScale(pulse);
@@ -233,7 +255,7 @@ export class LootDrop extends Phaser.GameObjects.Container {
             0.9,
           )
           .setBlendMode(Phaser.BlendModes.ADD)
-          .setDepth(this.depth + 8);
+          .setDepth(8492);
         this.scene.tweens.add({
           targets: sp,
           y: sp.y - 12,

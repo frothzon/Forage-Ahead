@@ -53,8 +53,11 @@ function multiplyColors(c1: number, c2: number): number {
  * Renders a viewport-sized lightmap RenderTexture using MULTIPLY blending so circular
  * point lights and smooth-fading spotlights illuminate the world naturally.
  */
+const PURE_ADD_BLEND_CACHE = new WeakMap<Phaser.Renderer.WebGL.WebGLRenderer, number>();
+
 export class LightingSystem {
   private static readonly EDGE_PAD = 64;
+  private static readonly RT_SCALE = 0.5;
   private static readonly MAX_DARKNESS_OPACITY = 0.65;
   private static readonly LIGHT_REDRAW_INTERVAL_MS = 33;
 
@@ -88,8 +91,8 @@ export class LightingSystem {
     const w = Math.max(320, scene.scale.width);
     const h = Math.max(200, scene.scale.height);
     const pad = LightingSystem.EDGE_PAD;
-    const rtW = w + pad * 2;
-    const rtH = h + pad * 2;
+    const rtW = Math.ceil((w + pad * 2) * LightingSystem.RT_SCALE);
+    const rtH = Math.ceil((h + pad * 2) * LightingSystem.RT_SCALE);
 
     this.lightmap = scene.add
       .renderTexture(w / 2, h / 2, rtW, rtH)
@@ -98,6 +101,7 @@ export class LightingSystem {
       .setScrollFactor(0)
       .setDepth(8900)
       .setBlendMode(Phaser.BlendModes.MULTIPLY);
+    this.lightmap.texture.setFilter(Phaser.Textures.FilterMode.LINEAR);
 
     this.beamMap = scene.add
       .renderTexture(w / 2, h / 2, rtW, rtH)
@@ -106,17 +110,23 @@ export class LightingSystem {
       .setScrollFactor(0)
       .setDepth(8901)
       .setBlendMode(Phaser.BlendModes.ADD);
+    this.beamMap.texture.setFilter(Phaser.Textures.FilterMode.LINEAR);
 
-    // Register pure RGB additive blend mode (ONE, ONE, ZERO, ONE) so dst.alpha stays 1.0
-    // and overlapping light quads never carve dark squares via DST_ALPHA.
+    // Register pure RGB additive blend mode once per WebGLRenderer (prevents leaking entries across scene loads)
     const renderer = scene.renderer;
     if (renderer && renderer.type === Phaser.WEBGL) {
       const glRenderer = renderer as Phaser.Renderer.WebGL.WebGLRenderer;
-      const gl = glRenderer.gl;
-      this.pureAddBlendMode = glRenderer.addBlendMode(
-        [gl.ONE, gl.ONE, gl.ZERO, gl.ONE],
-        gl.FUNC_ADD,
-      );
+      const cached = PURE_ADD_BLEND_CACHE.get(glRenderer);
+      if (cached !== undefined) {
+        this.pureAddBlendMode = cached;
+      } else {
+        const gl = glRenderer.gl;
+        this.pureAddBlendMode = glRenderer.addBlendMode(
+          [gl.ONE, gl.ONE, gl.ZERO, gl.ONE],
+          gl.FUNC_ADD,
+        );
+        PURE_ADD_BLEND_CACHE.set(glRenderer, this.pureAddBlendMode);
+      }
     }
 
     // Off-scene stamp helpers
@@ -291,11 +301,14 @@ export class LightingSystem {
     const vw = Math.max(320, this.scene.scale.width);
     const vh = Math.max(200, this.scene.scale.height);
     const pad = LightingSystem.EDGE_PAD;
-    const rtW = vw + pad * 2;
-    const rtH = vh + pad * 2;
+    const rtScale = LightingSystem.RT_SCALE;
+    const rtW = Math.ceil((vw + pad * 2) * rtScale);
+    const rtH = Math.ceil((vh + pad * 2) * rtScale);
     if (this.lightmap.width !== rtW || this.lightmap.height !== rtH) {
       this.lightmap.resize(rtW, rtH);
       this.beamMap.resize(rtW, rtH);
+      this.lightmap.texture.setFilter(Phaser.Textures.FilterMode.LINEAR);
+      this.beamMap.texture.setFilter(Phaser.Textures.FilterMode.LINEAR);
       this.forceRedraw = true;
       this.beamMapClean = false;
     }
@@ -317,7 +330,8 @@ export class LightingSystem {
     const viewH = vh / cam.zoom;
     const viewX = cam.scrollX + (vw - viewW) * 0.5;
     const viewY = cam.scrollY + (vh - viewH) * 0.5;
-    const dispScale = 1 / cam.zoom;
+    const dispScale = 1 / (cam.zoom * rtScale);
+    const skipLightmap = ambient === 0xffffff && nightFactor <= 0.02;
 
     const now = this.scene.time.now;
     const scrollDx = this.lastRenderViewX - viewX;
@@ -326,7 +340,7 @@ export class LightingSystem {
       this.forceRedraw ||
       now - this.lastRenderTime >= LightingSystem.LIGHT_REDRAW_INTERVAL_MS ||
       cam.zoom !== this.lastRenderZoom ||
-      ambient !== this.lastAmbient ||
+      (skipLightmap !== (this.lastAmbient === 0xffffff)) ||
       Math.abs(scrollDx * cam.zoom) > pad * 0.75 ||
       Math.abs(scrollDy * cam.zoom) > pad * 0.75;
 
@@ -342,25 +356,40 @@ export class LightingSystem {
     this.lastRenderViewX = viewX;
     this.lastRenderViewY = viewY;
     this.lastRenderZoom = cam.zoom;
-    this.lastAmbient = ambient;
+    this.lastAmbient = skipLightmap ? 0xffffff : ambient;
 
     this.lightmap.setPosition(vw / 2, vh / 2).setScale(dispScale);
     this.beamMap.setPosition(vw / 2, vh / 2).setScale(dispScale);
 
-    const skipLightmap = ambient === 0xffffff && nightFactor <= 0.02;
+    const renderer = this.scene.renderer;
+    const glRenderer =
+      renderer && renderer.type === Phaser.WEBGL
+        ? (renderer as Phaser.Renderer.WebGL.WebGLRenderer)
+        : null;
+
     if (skipLightmap) {
       this.lightmap.setVisible(false);
     } else {
       this.lightmap.setVisible(true);
-      this.lightmap.fill(ambient, 1);
+      if (!glRenderer) {
+        this.lightmap.fill(ambient, 1);
+      }
     }
 
-    const toRtX = (wx: number) => (wx - viewX) * cam.zoom + pad;
-    const toRtY = (wy: number) => (wy - viewY) * cam.zoom + pad;
+    const zoomRt = cam.zoom * rtScale;
+    const padRt = pad * rtScale;
+    const toRtX = (wx: number) => (wx - viewX) * zoomRt + padRt;
+    const toRtY = (wy: number) => (wy - viewY) * zoomRt + padRt;
 
     const tSec = now * 0.001;
     const hasLights = nightFactor > 0.04 || pointLights.length > 0;
     if (!hasLights) {
+      if (!skipLightmap && glRenderer) {
+        const ar = ((ambient >> 16) & 0xff) / 255;
+        const ag = ((ambient >> 8) & 0xff) / 255;
+        const ab = (ambient & 0xff) / 255;
+        this.renderDirectToRT(glRenderer, this.lightmap, rtW, rtH, () => {}, [ar, ag, ab, 1]);
+      }
       if (!this.beamMapClean) {
         this.beamMap.clear();
         this.beamMapClean = true;
@@ -369,16 +398,14 @@ export class LightingSystem {
       return dayWrapped;
     }
 
-    const renderer = this.scene.renderer;
-    const glRenderer =
-      renderer && renderer.type === Phaser.WEBGL
-        ? (renderer as Phaser.Renderer.WebGL.WebGLRenderer)
-        : null;
-
-    // Pass 1: Draw point & spot lights directly into lightmap (on top of fill(ambient, 1))
-    if (!skipLightmap && nightFactor > 0.05) {
+    // Pass 1: Clear + draw point & spot lights directly into lightmap in a single FBO bind
+    if (!skipLightmap) {
+      const ar = ((ambient >> 16) & 0xff) / 255;
+      const ag = ((ambient >> 8) & 0xff) / 255;
+      const ab = (ambient & 0xff) / 255;
       const lmCamera = (this.lightmap.texture as unknown as { camera: Phaser.Cameras.Scene2D.Camera }).camera;
       const drawLightmapStamps = () => {
+        if (nightFactor <= 0.05) return;
         for (const pl of pointLights) {
           const sx = toRtX(pl.x);
           const sy = toRtY(pl.y);
@@ -386,7 +413,7 @@ export class LightingSystem {
           const flicker = pl.flicker
             ? 1 + Math.sin(tSec * 9.5 + seed) * 0.055 + Math.sin(tSec * 17.3 + seed * 1.7) * 0.035
             : 1;
-          const sr = pl.radius * flicker * cam.zoom;
+          const sr = pl.radius * flicker * zoomRt;
           if (sx < -sr || sy < -sr || sx > rtW + sr || sy > rtH + sr) continue;
 
           const scale = (sr * 2) / 128;
@@ -407,8 +434,8 @@ export class LightingSystem {
         for (const sp of spotLights) {
           const sx = toRtX(sp.x);
           const sy = toRtY(sp.y);
-          const lenPx = sp.length * cam.zoom;
-          const wPx = sp.width * cam.zoom;
+          const lenPx = sp.length * zoomRt;
+          const wPx = sp.width * zoomRt;
           if (sx < -lenPx || sy < -lenPx || sx > rtW + lenPx || sy > rtH + lenPx) continue;
 
           const baseInt = sp.intensity ?? 0.95;
@@ -429,16 +456,54 @@ export class LightingSystem {
       };
 
       if (glRenderer) {
-        this.renderDirectToRT(glRenderer, this.lightmap, rtW, rtH, drawLightmapStamps);
+        this.renderDirectToRT(glRenderer, this.lightmap, rtW, rtH, drawLightmapStamps, [ar, ag, ab, 1]);
       } else {
         drawLightmapStamps();
       }
     }
 
-    // Pass 2: Subtle additive colored halo in beamMap
+    // Pass 2: Subtle additive colored halo in beamMap (skip FBO bind entirely if no eligible light is on-screen)
+    let anyBeamOnScreen = false;
+    if (nightFactor > 0.14) {
+      for (let i = 0; i < pointLights.length; i++) {
+        const pl = pointLights[i];
+        const sx = toRtX(pl.x);
+        const sy = toRtY(pl.y);
+        const sr = pl.radius * 1.12 * zoomRt;
+        if (sx >= -sr && sy >= -sr && sx <= rtW + sr && sy <= rtH + sr) {
+          anyBeamOnScreen = true;
+          break;
+        }
+      }
+      if (!anyBeamOnScreen) {
+        for (let i = 0; i < spotLights.length; i++) {
+          const sp = spotLights[i];
+          const sx = toRtX(sp.x);
+          const sy = toRtY(sp.y);
+          const lenPx = sp.length * zoomRt;
+          if (sx >= -lenPx && sy >= -lenPx && sx <= rtW + lenPx && sy <= rtH + lenPx) {
+            anyBeamOnScreen = true;
+            break;
+          }
+        }
+      }
+    } else {
+      for (let i = 0; i < pointLights.length; i++) {
+        const pl = pointLights[i];
+        if (!pl.dayVisible) continue;
+        const sx = toRtX(pl.x);
+        const sy = toRtY(pl.y);
+        const sr = pl.radius * 1.12 * zoomRt;
+        if (sx >= -sr && sy >= -sr && sx <= rtW + sr && sy <= rtH + sr) {
+          anyBeamOnScreen = true;
+          break;
+        }
+      }
+    }
+
     let drewBeam = false;
-    if (nightFactor > 0.14 || pointLights.some((p) => p.dayVisible)) {
-      if (!this.beamMapClean) {
+    if (anyBeamOnScreen) {
+      if (!glRenderer && !this.beamMapClean) {
         this.beamMap.clear();
         this.beamMapClean = true;
       }
@@ -452,7 +517,7 @@ export class LightingSystem {
           const flicker = pl.flicker
             ? 1 + Math.sin(tSec * 9.5 + seed) * 0.055 + Math.sin(tSec * 17.3 + seed * 1.7) * 0.035
             : 1;
-          const sr = pl.radius * flicker * cam.zoom;
+          const sr = pl.radius * flicker * zoomRt;
           if (sx < -sr || sy < -sr || sx > rtW + sr || sy > rtH + sr) continue;
 
           drewBeam = true;
@@ -475,8 +540,8 @@ export class LightingSystem {
           for (const sp of spotLights) {
             const sx = toRtX(sp.x);
             const sy = toRtY(sp.y);
-            const lenPx = sp.length * cam.zoom;
-            const wPx = sp.width * cam.zoom;
+            const lenPx = sp.length * zoomRt;
+            const wPx = sp.width * zoomRt;
             if (sx < -lenPx || sy < -lenPx || sx > rtW + lenPx || sy > rtH + lenPx) continue;
 
             drewBeam = true;
@@ -498,7 +563,7 @@ export class LightingSystem {
       };
 
       if (glRenderer) {
-        this.renderDirectToRT(glRenderer, this.beamMap, rtW, rtH, drawBeamStamps);
+        this.renderDirectToRT(glRenderer, this.beamMap, rtW, rtH, drawBeamStamps, [0, 0, 0, 0]);
       } else {
         drawBeamStamps();
       }
@@ -528,6 +593,7 @@ export class LightingSystem {
     rtW: number,
     rtH: number,
     drawFn: () => void,
+    clearRgba?: [number, number, number, number],
   ): void {
     const dt = rt.texture as unknown as {
       renderTarget: Phaser.Renderer.WebGL.RenderTarget | null;
@@ -537,6 +603,11 @@ export class LightingSystem {
     if (!dt.renderTarget) return;
     dt.camera.preRender();
     dt.renderTarget.bind(true, rtW, rtH);
+    if (clearRgba) {
+      const gl = glRenderer.gl;
+      gl.clearColor(clearRgba[0], clearRgba[1], clearRgba[2], clearRgba[3]);
+      gl.clear(gl.COLOR_BUFFER_BIT);
+    }
     glRenderer.setProjectionMatrix(rtW, rtH);
     drawFn();
     dt.renderTarget.unbind(true);
@@ -565,16 +636,19 @@ export class LightingSystem {
     const vw = Math.max(320, width);
     const vh = Math.max(200, height);
     const pad = LightingSystem.EDGE_PAD;
-    const rtW = vw + pad * 2;
-    const rtH = vh + pad * 2;
+    const rtScale = LightingSystem.RT_SCALE;
+    const rtW = Math.ceil((vw + pad * 2) * rtScale);
+    const rtH = Math.ceil((vh + pad * 2) * rtScale);
     if (this.lightmap.width !== rtW || this.lightmap.height !== rtH) {
       this.lightmap.resize(rtW, rtH);
       this.beamMap.resize(rtW, rtH);
+      this.lightmap.texture.setFilter(Phaser.Textures.FilterMode.LINEAR);
+      this.beamMap.texture.setFilter(Phaser.Textures.FilterMode.LINEAR);
       this.beamMapClean = false;
     }
     const cam = this.scene.cameras?.main;
     const zoom = cam?.zoom ?? 1;
-    const dispScale = 1 / zoom;
+    const dispScale = 1 / (zoom * rtScale);
     this.lightmap.setPosition(vw / 2, vh / 2).setScale(dispScale);
     this.beamMap.setPosition(vw / 2, vh / 2).setScale(dispScale);
     this.forceRedraw = true;

@@ -153,7 +153,17 @@ export class ResourceNode extends Phaser.GameObjects.Container {
 
   private spawnFishSplashAndBubbles(): void {
     const scene = this.scene;
-    if (!scene || !this.active) return;
+    if (!scene || !this.active || !this.visible) return;
+    const camView = scene.cameras?.main?.worldView;
+    if (
+      camView &&
+      (this.x < camView.x - 48 ||
+        this.x > camView.right + 48 ||
+        this.y < camView.y - 48 ||
+        this.y > camView.bottom + 48)
+    ) {
+      return;
+    }
 
     const splashX = this.x + Phaser.Math.Between(-4, 4);
     const splashY = this.y + Phaser.Math.Between(-4, 4);

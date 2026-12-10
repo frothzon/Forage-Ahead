@@ -965,7 +965,29 @@ export class HudController {
   }
 
   public setBossBar(boss: { name: string; hp: number; maxHp: number; portrait?: string } | null): void {
+    const prev = this.bossInfo;
+    if (prev === null && boss === null) return;
+    if (
+      prev &&
+      boss &&
+      prev.name === boss.name &&
+      prev.hp === boss.hp &&
+      prev.maxHp === boss.maxHp &&
+      prev.portrait === boss.portrait
+    ) {
+      return;
+    }
+    const sameIdentity =
+      Boolean(prev && boss && prev.name === boss.name && prev.maxHp === boss.maxHp && prev.portrait === boss.portrait);
     this.bossInfo = boss;
+    if (sameIdentity && boss) {
+      const fill = this.bannerLayer.querySelector<HTMLElement>('#hud-boss-hp-fill');
+      if (fill) {
+        const bpct = Math.max(0, Math.min(100, (boss.hp / boss.maxHp) * 100));
+        fill.style.width = `${bpct}%`;
+        return;
+      }
+    }
     this.renderBanners();
   }
 
@@ -2439,30 +2461,37 @@ export class HudController {
     }
 
     const trackerEl = this.chromeLayer.querySelector<HTMLElement>('#hud-quest-tracker');
-    const topNavEl = this.chromeLayer.querySelector<HTMLElement>('#hud-top-nav');
-    const navBottom = topNavEl ? topNavEl.getBoundingClientRect().bottom : 44;
     if (trackerEl) {
       const tracked = gameState.getTrackedQuest();
-      if (!tracked) {
-        trackerEl.style.display = 'none';
-        this.feedLayer.style.top = `${Math.max(54, navBottom + 8)}px`;
-      } else {
-        trackerEl.style.display = 'block';
-        trackerEl.style.top = `${Math.max(52, navBottom + 6)}px`;
-        const trackerRect = trackerEl.getBoundingClientRect();
-        this.feedLayer.style.top = `${Math.max(56, trackerRect.bottom + 8)}px`;
-        const ready = gameState.isQuestReadyToTurnIn(tracked.id);
-        const objHtml = tracked.objectives
-          .map((o) => {
-            const cur = gameState.getObjectiveProgress(tracked.id, o);
-            const done = cur >= o.count;
-            const icon = done
-              ? `<img src="assets/sprout_ui/marks/check_sm_dark_normal.png" class="px-icon" style="width:11px; height:11px; margin-right:3px;" />`
-              : '• ';
-            return `<div style="display:flex; justify-content:space-between; gap:10px; color:${done ? '#216b2b' : '#3b2316'}; font-weight:${done ? '700' : '600'};"><span style="display:inline-flex; align-items:center;">${icon}${o.label}</span><span>${cur}/${o.count}</span></div>`;
-          })
-          .join('');
-        trackerEl.innerHTML = `
+      let trackerSig = 'none';
+      let ready = false;
+      let objProgress: number[] | null = null;
+      if (tracked) {
+        ready = gameState.isQuestReadyToTurnIn(tracked.id);
+        objProgress = tracked.objectives.map((o) => gameState.getObjectiveProgress(tracked.id, o));
+        trackerSig = `${tracked.id}|${this.questTrackerCollapsed ? 1 : 0}|${ready ? 1 : 0}|${objProgress.join(',')}`;
+      }
+      if (trackerEl.dataset.trackerSig !== trackerSig) {
+        trackerEl.dataset.trackerSig = trackerSig;
+        const topNavEl = this.chromeLayer.querySelector<HTMLElement>('#hud-top-nav');
+        const navBottom = topNavEl ? topNavEl.getBoundingClientRect().bottom : 44;
+        if (!tracked) {
+          trackerEl.style.display = 'none';
+          this.feedLayer.style.top = `${Math.max(54, navBottom + 8)}px`;
+        } else {
+          trackerEl.style.display = 'block';
+          trackerEl.style.top = `${Math.max(52, navBottom + 6)}px`;
+          const objHtml = tracked.objectives
+            .map((o, idx) => {
+              const cur = objProgress![idx];
+              const done = cur >= o.count;
+              const icon = done
+                ? `<img src="assets/sprout_ui/marks/check_sm_dark_normal.png" class="px-icon" style="width:11px; height:11px; margin-right:3px;" />`
+                : '• ';
+              return `<div style="display:flex; justify-content:space-between; gap:10px; color:${done ? '#216b2b' : '#3b2316'}; font-weight:${done ? '700' : '600'};"><span style="display:inline-flex; align-items:center;">${icon}${o.label}</span><span>${cur}/${o.count}</span></div>`;
+            })
+            .join('');
+          trackerEl.innerHTML = `
           <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; ${this.questTrackerCollapsed ? '' : 'margin-bottom:3px;'}">
             <span style="display:inline-flex; align-items:center; gap:5px; min-width:0;">
               <img src="assets/hud_icons/quest.png" class="px-icon" style="width:14px; height:14px;" />
@@ -2475,17 +2504,20 @@ export class HudController {
           </div>
           ${this.questTrackerCollapsed ? '' : `<div style="font-size:10px; display:flex; flex-direction:column; gap:2px;">${objHtml}</div>${tracked.waypoint ? `<div style="margin-top:3px; font-size:9px; color:#5c3a24; display:flex; align-items:center; gap:4px;"><img src="assets/hud_icons/compass.png" class="px-icon" style="width:11px; height:11px;" /><span>${ready ? `Return to ${tracked.npcName} at ` : ''}${tracked.waypoint.label}</span></div>` : ''}`}
         `;
-        const colBtn = trackerEl.querySelector<HTMLElement>('[data-quest-collapse]');
-        if (colBtn) {
-          colBtn.onclick = (ev) => {
-            ev.stopPropagation();
-            this.questTrackerCollapsed = !this.questTrackerCollapsed;
-            this.updateVitalsInPlace();
-          };
+          const colBtn = trackerEl.querySelector<HTMLElement>('[data-quest-collapse]');
+          if (colBtn) {
+            colBtn.onclick = (ev) => {
+              ev.stopPropagation();
+              this.questTrackerCollapsed = !this.questTrackerCollapsed;
+              this.updateVitalsInPlace();
+            };
+          }
+          const trackerRect = trackerEl.getBoundingClientRect();
+          this.feedLayer.style.top = `${Math.max(56, trackerRect.bottom + 8)}px`;
+          this.applyMobileTextOutlines(trackerEl);
         }
       }
     }
-    this.applyMobileTextOutlines(this.chromeLayer);
   }
 
   private renderChrome(): void {
@@ -2696,7 +2728,7 @@ export class HudController {
           ${this.bossInfo.portrait ? `<div class="sl-frame-wood-dark" style="width:46px; height:46px; display:flex; align-items:center; justify-content:center;"><img src="assets/${this.bossInfo.portrait}.png" class="px-icon" style="width:32px; height:32px;" /></div>` : ''}
           <div>
             <div style="font-size:12px; font-weight:800; color:#9e2a35; margin-bottom:3px; display:flex; align-items:center; gap:5px;"><img src="assets/sprout_ui/icons/brown_outline_dark/skull.png" class="px-icon" style="width:14px; height:14px;" /><span>BOSS: ${this.bossInfo.name}</span></div>
-            <div class="bar-track" style="width:230px; height:16px;"><div class="bar-fill hp" style="width:${bpct}%;"></div></div>
+            <div class="bar-track" style="width:230px; height:16px;"><div id="hud-boss-hp-fill" class="bar-fill hp" style="width:${bpct}%;"></div></div>
           </div>
         </div>
       `;

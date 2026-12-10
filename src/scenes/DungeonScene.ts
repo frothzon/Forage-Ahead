@@ -326,6 +326,8 @@ export class DungeonScene extends Phaser.Scene {
   private pillarObstacles: Array<{ x: number; y: number }> = [];
   private boss: Enemy | null = null;
   private bossEnraged = false;
+  private bossMusicActive = false;
+  private dungeonLightsBuf: PointLightSource[] = [];
   private exitPortal!: { x: number; y: number; sprX: number; sprY: number; glow: Phaser.GameObjects.Ellipse };
   private treasureChest!: { x: number; y: number; spr: Phaser.GameObjects.Sprite; opened: boolean };
   private switches: Array<{ x: number; y: number; spr: Phaser.GameObjects.Image; active: boolean }> = [];
@@ -416,6 +418,8 @@ export class DungeonScene extends Phaser.Scene {
     this.boss = null;
     this.nextFloorPortal = undefined;
     this.bossEnraged = false;
+    this.bossMusicActive = false;
+    this.dungeonLightsBuf.length = 0;
     this.bossGateGroup = undefined;
     this.gateOpen = false;
     this.relicSpawned = false;
@@ -497,12 +501,15 @@ export class DungeonScene extends Phaser.Scene {
           minZoom: 3,
         }),
       );
+      this.lighting?.resize(gameSize.width, gameSize.height);
     };
     this.scale.on('resize', onResize);
     this.events.once('shutdown', () => {
       this.scale.off('resize', onResize);
       unsubSettings();
       this.lockpickMinigame.stop();
+      this.lighting?.destroy();
+      this.atmosphere?.destroy();
     });
 
     this.hud = new HudController({
@@ -3547,17 +3554,20 @@ export class DungeonScene extends Phaser.Scene {
       this.updateWfcDungeonState(dt);
     }
 
-    // Update Boss Bar if in Boss Room
+    // Update Boss Bar if in Boss Room (only trigger boss music once per entry)
     const inBossRoom = this.wfcLayout
       ? this.currentRoomId === this.wfcLayout.bossRoomId
       : this.player.x > 20 * TILE_PX;
     if (this.boss && !this.boss.isDead && inBossRoom) {
-      SFX.setMusicContext({
-        dungeonId: this.cfg.id,
-        floor: this.voidFloor,
-        isFinalBoss: this.cfg.id === 'void_spire' && this.voidFloor >= 20,
-      });
-      SFX.setMusicSituation('boss');
+      if (!this.bossMusicActive) {
+        this.bossMusicActive = true;
+        SFX.setMusicContext({
+          dungeonId: this.cfg.id,
+          floor: this.voidFloor,
+          isFinalBoss: this.cfg.id === 'void_spire' && this.voidFloor >= 20,
+        });
+        SFX.setMusicSituation('boss');
+      }
       this.hud.setBossBar({
         name: this.bossEnraged ? `${this.boss.def.name} [ENRAGED]` : this.boss.def.name,
         hp: this.boss.hp,
@@ -3566,7 +3576,8 @@ export class DungeonScene extends Phaser.Scene {
       });
     }
 
-    // Enemies
+    // Enemies (skip off-screen undiscovered rooms in WFC dungeons)
+    const camView = this.cameras.main.worldView;
     for (let i = this.enemies.length - 1; i >= 0; i--) {
       const e = this.enemies[i];
       if (!e.active) {
@@ -3575,6 +3586,13 @@ export class DungeonScene extends Phaser.Scene {
       }
       if (!this.wfcLayout && e === this.boss && !this.gateOpen) continue;
       if (this.wfcLayout && e === this.boss && this.currentRoomId !== this.wfcLayout.bossRoomId) continue;
+      const onScreenEnemy =
+        e.x >= camView.x - 64 &&
+        e.x <= camView.right + 64 &&
+        e.y >= camView.y - 64 &&
+        e.y <= camView.bottom + 64;
+      if (e.visible !== onScreenEnemy) e.setVisible(onScreenEnemy);
+      if (this.wfcLayout && !onScreenEnemy && e !== this.boss) continue;
 
       const enemyWalkable = (wx: number, wy: number): boolean => {
         if (!this.isWalkable(wx, wy)) return false;
@@ -3841,8 +3859,11 @@ export class DungeonScene extends Phaser.Scene {
     }
     this.hud.setTouchActionHint(actHint);
 
-    // Dark dungeon lighting + flickering torch point lights + exit glow + floating dust motes
-    const lights: PointLightSource[] = [
+    // Dark dungeon lighting + flickering torch point lights + exit glow + floating dust motes (culled to camera)
+    const view = this.cameras.main.worldView;
+    const lights = this.dungeonLightsBuf;
+    lights.length = 0;
+    lights.push(
       { x: this.player.x, y: this.player.y - 4, radius: 34, color: 0xffe4aa, intensity: 0.72 },
       {
         x: this.exitPortal.sprX,
@@ -3852,9 +3873,23 @@ export class DungeonScene extends Phaser.Scene {
         intensity: nearExit ? 1 : 0.78,
         flicker: true,
       },
-      ...this.torchLights,
-    ];
+    );
+    for (let i = 0; i < this.torchLights.length; i++) {
+      const tl = this.torchLights[i];
+      if (tl.x < view.x - 64 || tl.x > view.right + 64 || tl.y < view.y - 64 || tl.y > view.bottom + 64) continue;
+      lights.push(tl);
+    }
     for (const rm of this.wfcRooms.values()) {
+      const rmLeft = rm.ox * TILE_PX;
+      const rmTop = rm.oy * TILE_PX;
+      if (
+        rmLeft + WFC_ROOM_W * TILE_PX < view.x - 64 ||
+        rmLeft > view.right + 64 ||
+        rmTop + WFC_ROOM_H * TILE_PX < view.y - 64 ||
+        rmTop > view.bottom + 64
+      ) {
+        continue;
+      }
       for (const bz of rm.braziers) {
         if (bz.lit) lights.push({ x: bz.x, y: bz.y, radius: 48, color: 0xff9844, intensity: 1, flicker: true });
       }
@@ -3876,11 +3911,10 @@ export class DungeonScene extends Phaser.Scene {
     this.torchEmberTimerMs -= dt;
     if (this.torchEmberTimerMs <= 0 && this.torchPositions.length > 0) {
       this.torchEmberTimerMs = 260;
-      const view = this.cameras.main.worldView;
+      const emberColor = this.getThemeLightingPalette().emberColor;
       for (const tp of this.torchPositions) {
         if (tp.x < view.x - 16 || tp.x > view.right + 16 || tp.y < view.y - 16 || tp.y > view.bottom + 16) continue;
         if (Math.random() > 0.45) continue;
-        const emberColor = this.getThemeLightingPalette().emberColor;
         const ember = this.add
           .rectangle(tp.x + (Math.random() - 0.5) * 4, tp.y, 1.5, 1.5, emberColor, 0.9)
           .setDepth(tp.y + 4);

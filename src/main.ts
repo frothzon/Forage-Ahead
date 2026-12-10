@@ -30,7 +30,7 @@ const config: Phaser.Types.Core.GameConfig = {
     pixelArt: true,
     antialias: false,
     antialiasGL: false,
-    powerPreference: isMobileTouchDevice() ? 'low-power' : 'default',
+    powerPreference: isMobileTouchDevice() ? 'default' : 'high-performance',
   },
   scale: {
     mode: Phaser.Scale.RESIZE,
@@ -51,7 +51,8 @@ function applyFpsLimit(targetGame: Phaser.Game, fpsLimit: FpsLimit): void {
     if ('fpsLimit' in loop) loop.fpsLimit = fpsLimit;
     if ('hasFpsLimit' in loop) loop.hasFpsLimit = nextHasLimit;
     if ('targetFps' in loop) loop.targetFps = nextTargetFps;
-    if ('_limitRate' in loop) loop._limitRate = nextHasLimit ? 1000 / fpsLimit : 0;
+    // Subtract 0.85ms jitter tolerance so 59.94/60Hz displays don't drop frames to 30 FPS under stepLimitFPS
+    if ('_limitRate' in loop) loop._limitRate = nextHasLimit ? Math.max(0, 1000 / fpsLimit - 0.85) : 0;
     if ('_target' in loop) loop._target = 1000 / nextTargetFps;
     if (prevHasLimit !== nextHasLimit && loop.started && loop.running) {
       loop.sleep();

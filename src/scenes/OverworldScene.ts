@@ -80,7 +80,6 @@ import { HudController, type MapNpcMarker, type QueuedStationType } from '../ui/
 import { revealSequence } from '../ui/RevealSequence';
 import { getBlueprintsForMonster, getBlueprintsForNode, tryUnlockBlueprintFromPool } from '../data/blueprints';
 import {
-  BIOME_TILESETS,
   computeOverlayTile,
   computeTerrainTile,
   isLand,
@@ -379,11 +378,13 @@ export class OverworldScene extends Phaser.Scene {
   private bridgeSet = new Set<string>();
 
   private map!: Phaser.Tilemaps.Tilemap;
-  private waterLayer!: Phaser.Tilemaps.TilemapLayer;
   private terrainLayer!: Phaser.Tilemaps.TilemapLayer;
   private overlayLayer!: Phaser.Tilemaps.TilemapLayer;
-  private freckleGfx?: Phaser.GameObjects.Graphics;
-  private freckleStamped = new Set<string>();
+  private freckleChunks = new Map<
+    string,
+    { texKey: string; tex: Phaser.Textures.CanvasTexture; img: Phaser.GameObjects.Image; cx: number; cy: number; dirty: boolean }
+  >();
+  private freckleStamped = new Set<number>();
   private tilesets!: {
     grass: Phaser.Tilemaps.Tileset;
     autumn: Phaser.Tilemaps.Tileset;
@@ -418,6 +419,8 @@ export class OverworldScene extends Phaser.Scene {
   private lighthouseAngle = 0;
 
   private nodes: ResourceNode[] = [];
+  private nodesByTile = new Map<number, ResourceNode[]>();
+  private terrainRevision = 0;
   private buildings: BuildingEntity[] = [];
   private buildingsByTile = new Map<number, BuildingEntity[]>();
   private houseDoors: BuildingEntity[] = [];
@@ -562,6 +565,8 @@ export class OverworldScene extends Phaser.Scene {
 
   create(): void {
     this.nodes = [];
+    this.nodesByTile.clear();
+    this.terrainRevision = 0;
     this.buildings = [];
     this.buildingsByTile.clear();
     this.houseDoors = [];
@@ -807,16 +812,16 @@ export class OverworldScene extends Phaser.Scene {
 
     this.tilesets = { grass, autumn, winter, coastlines, dirt, hoedSoil, road };
 
-    this.waterLayer = this.map.createBlankLayer('water', [grass], 0, 0)!.setDepth(0);
     this.terrainLayer = this.map
       .createBlankLayer('terrain', [grass, autumn, winter, coastlines], 0, 0)!
       .setDepth(1);
-    this.freckleGfx = this.add.graphics().setDepth(1.5);
+    for (const chunk of this.freckleChunks.values()) {
+      chunk.img.destroy();
+      if (this.textures.exists(chunk.texKey)) this.textures.remove(chunk.texKey);
+    }
+    this.freckleChunks.clear();
     this.freckleStamped.clear();
     this.overlayLayer = this.map.createBlankLayer('overlays', [dirt, hoedSoil, road], 0, 0)!.setDepth(2);
-
-    const waterGid = grass.firstgid + BIOME_TILESETS.grass.waterFrame;
-    this.waterLayer.fill(waterGid);
 
     this.refreshAutoTiles(0, 0, WORLD_TILES - 1, WORLD_TILES - 1);
   }
@@ -883,11 +888,18 @@ export class OverworldScene extends Phaser.Scene {
         }
       }
     }
+    this.terrainRevision++;
+    for (const chunk of this.freckleChunks.values()) {
+      if (chunk.dirty) {
+        chunk.tex.refresh();
+        chunk.dirty = false;
+      }
+    }
   }
 
   private stampTileFreckles(tx: number, ty: number, biome: TerrainType): void {
-    if (!this.freckleGfx || biome === 'water') return;
-    const key = `${tx},${ty}`;
+    if (biome === 'water') return;
+    const key = (ty << 10) | tx;
     if (this.freckleStamped.has(key)) return;
     this.freckleStamped.add(key);
 
@@ -902,25 +914,50 @@ export class OverworldScene extends Phaser.Scene {
     const prob = 0.25 + perlin * 0.65;
     if (r0 > prob) return;
 
-    const paletteByBiome: Record<string, number[]> = {
-      grass: [0x112612, 0x24180e, 0x0b1014],
-      autumn: [0x2e1a0c, 0x1c120a, 0x0c0b0e],
-      graveyard: [0x12101a, 0x1d1a14, 0x090a0e],
-      winter: [0x1c2b3b, 0x16202b, 0x0b1016],
-      infernal: [0x1a0b09, 0x12090a, 0x08070a],
+    const CHUNK_TILES = 28;
+    const cx = Math.floor(tx / CHUNK_TILES);
+    const cy = Math.floor(ty / CHUNK_TILES);
+    const chunkKey = `${cx},${cy}`;
+    let chunk = this.freckleChunks.get(chunkKey);
+    if (!chunk) {
+      const chunkPx = CHUNK_TILES * TILE_PX;
+      const texKey = `_freckle_chunk_${cx}_${cy}`;
+      if (this.textures.exists(texKey)) this.textures.remove(texKey);
+      const tex = this.textures.createCanvas(texKey, chunkPx, chunkPx);
+      if (!tex) return;
+      const img = this.add
+        .image(cx * chunkPx, cy * chunkPx, texKey)
+        .setOrigin(0, 0)
+        .setDepth(1.5);
+      chunk = { texKey, tex, img, cx, cy, dirty: false };
+      this.freckleChunks.set(chunkKey, chunk);
+    }
+
+    const paletteByBiome: Record<string, string[]> = {
+      grass: ['17,38,18', '36,24,14', '11,16,20'],
+      autumn: ['46,26,12', '28,18,10', '12,11,14'],
+      graveyard: ['18,16,26', '29,26,20', '9,10,14'],
+      winter: ['28,43,59', '22,32,43', '11,16,22'],
+      infernal: ['26,11,9', '18,9,10', '8,7,10'],
     };
     const colors = paletteByBiome[biome] ?? paletteByBiome.grass;
     const count = perlin > 0.62 ? 3 : perlin > 0.35 ? 2 : 1;
+    const ctx = chunk.tex.getContext();
+    const localBaseX = (tx - cx * CHUNK_TILES) * TILE_PX;
+    const localBaseY = (ty - cy * CHUNK_TILES) * TILE_PX;
 
     for (let i = 0; i < count; i++) {
       const ox = hash(tx, ty, 10 + i * 3) * (TILE_PX - 3) + 1.5;
       const oy = hash(tx, ty, 11 + i * 3) * (TILE_PX - 3) + 1.5;
       const rad = 0.8 + hash(tx, ty, 12 + i * 3) * 1.4;
-      const col = colors[Math.floor(hash(tx, ty, 13 + i * 3) * colors.length) % colors.length];
-      const alpha = 0.07 + hash(tx, ty, 14 + i * 3) * 0.05; // ~90% transparent
-      this.freckleGfx.fillStyle(col, alpha);
-      this.freckleGfx.fillCircle(tx * TILE_PX + ox, ty * TILE_PX + oy, rad);
+      const rgb = colors[Math.floor(hash(tx, ty, 13 + i * 3) * colors.length) % colors.length];
+      const alpha = 0.07 + hash(tx, ty, 14 + i * 3) * 0.05;
+      ctx.fillStyle = `rgba(${rgb},${alpha.toFixed(3)})`;
+      ctx.beginPath();
+      ctx.arc(localBaseX + ox, localBaseY + oy, rad, 0, Math.PI * 2);
+      ctx.fill();
     }
+    chunk.dirty = true;
   }
 
   private ensureBridgeVisual(tx: number, ty: number): void {
@@ -994,7 +1031,7 @@ export class OverworldScene extends Phaser.Scene {
         }
         const node = new ResourceNode(this, sn.tx, sn.ty, sn.kind as NodeKind, sn.biome as BiomeKind);
         node.hp = Math.max(1, Math.min(node.maxHp, sn.hp));
-        this.nodes.push(node);
+        this.registerNode(node);
       }
     }
     if (Array.isArray(gameState.savedDrops)) {
@@ -2228,13 +2265,16 @@ export class OverworldScene extends Phaser.Scene {
             const tx = plot.ox + pl.lx;
             const ty = plot.oy + pl.ly;
             // Remove any overlapping resource node so the building interior is clean
+            let removedAnyNode = false;
             for (let ni = this.nodes.length - 1; ni >= 0; ni--) {
               const nd = this.nodes[ni];
               if (nd.tx === tx && nd.ty === ty) {
                 nd.destroy();
                 this.nodes.splice(ni, 1);
+                removedAnyNode = true;
               }
             }
+            if (removedAnyNode) this.rebuildNodesByTile();
             const id = `npc_bld_${theme}_${pl.type}_${tx}_${ty}`;
             const bld = new BuildingEntity(this, id, pl.type, tx, ty, [], 0, true);
             if (pl.orientation) bld.setDoorOrientation(pl.orientation);
@@ -2413,7 +2453,7 @@ export class OverworldScene extends Phaser.Scene {
       const fx = ox + Phaser.Math.Between(0, ISLAND_CELL_TILES - 1);
       const fy = oy + Phaser.Math.Between(0, ISLAND_CELL_TILES - 1);
       if (this.terrainGrid[fy]?.[fx] === 'water' && !this.hasNodeAt(fx, fy) && !this.hasBuildingAt(fx, fy)) {
-        this.nodes.push(new ResourceNode(this, fx, fy, 'fish_spot', spec.biome));
+        this.registerNode(new ResourceNode(this, fx, fy, 'fish_spot', spec.biome));
         return true;
       }
     }
@@ -2462,7 +2502,7 @@ export class OverworldScene extends Phaser.Scene {
       ).length;
       const kind =
         sigCount < 3 && Math.random() < 0.4 ? targetOre : this.pickNodeKindForBiome(spec.biome);
-      this.nodes.push(new ResourceNode(this, tx, ty, kind, spec.biome));
+      this.registerNode(new ResourceNode(this, tx, ty, kind, spec.biome));
       return true;
     }
     return false;
@@ -2482,12 +2522,48 @@ export class OverworldScene extends Phaser.Scene {
     return Math.random() < 0.65 ? 'obsidian_vein' : 'gold_vein';
   }
 
+  private registerNode(node: ResourceNode): void {
+    this.nodes.push(node);
+    const key = (node.ty << 10) | node.tx;
+    let bucket = this.nodesByTile.get(key);
+    if (!bucket) {
+      bucket = [];
+      this.nodesByTile.set(key, bucket);
+    }
+    bucket.push(node);
+  }
+
+  private rebuildNodesByTile(): void {
+    this.nodesByTile.clear();
+    for (let i = 0; i < this.nodes.length; i++) {
+      const n = this.nodes[i];
+      if (!n.active) continue;
+      const key = (n.ty << 10) | n.tx;
+      let bucket = this.nodesByTile.get(key);
+      if (!bucket) {
+        bucket = [];
+        this.nodesByTile.set(key, bucket);
+      }
+      bucket.push(n);
+    }
+  }
+
   private hasNodeAt(tx: number, ty: number): boolean {
-    return this.nodes.some((n) => n.active && n.tx === tx && n.ty === ty);
+    const bucket = this.nodesByTile.get((ty << 10) | tx);
+    if (!bucket) return false;
+    for (let i = 0; i < bucket.length; i++) {
+      if (bucket[i].active) return true;
+    }
+    return false;
   }
 
   private hasBuildingAt(tx: number, ty: number): boolean {
-    return this.buildings.some((b) => b.active && b.tx === tx && b.ty === ty);
+    const bucket = this.buildingsByTile.get((ty << 10) | tx);
+    if (!bucket) return false;
+    for (let i = 0; i < bucket.length; i++) {
+      if (bucket[i].active) return true;
+    }
+    return false;
   }
 
   private getFacingUnitVector(): { nx: number; ny: number } {
@@ -3130,7 +3206,7 @@ export class OverworldScene extends Phaser.Scene {
         buildings: this.buildings,
         spawnNode: (tx, ty, kind, biome) => {
           const n = new ResourceNode(this, tx, ty, kind, biome);
-          this.nodes.push(n);
+          this.registerNode(n);
           return n;
         },
         spawnEnemy: (monsterId, wx, wy) => {
@@ -3234,7 +3310,7 @@ export class OverworldScene extends Phaser.Scene {
           }
           if (kind === 'node') {
             const n = new ResourceNode(this, tx, ty, id as NodeKind, 'grass');
-            this.nodes.push(n);
+            this.registerNode(n);
             return true;
           }
           return false;
@@ -4100,6 +4176,7 @@ export class OverworldScene extends Phaser.Scene {
             if (targetSpot && targetSpot.active) {
               targetSpot.destroy();
               this.nodes = this.nodes.filter((n) => n.active);
+              this.rebuildNodesByTile();
             }
           },
           { fishName: catchName, behavior: catchSpec.behavior },
@@ -4266,10 +4343,18 @@ export class OverworldScene extends Phaser.Scene {
       | { kind: 'animal'; animal: OverworldScene['animals'][number]; x: number; y: number; depth: number };
 
     const candidates: Array<AimCandidate<TargetEntry>> = [];
+    const maxCandRange = range + 22;
+    const maxCandRangeSq = maxCandRange * maxCandRange;
+    const px = this.player.x;
+    const py = this.player.y;
 
-    // Highest priority (3): Enemies
-    for (const e of this.enemies) {
+    // Highest priority (3): Enemies (distance-pre-filtered to avoid full-world allocations)
+    for (let i = 0; i < this.enemies.length; i++) {
+      const e = this.enemies[i];
       if (!e.active || e.isDead) continue;
+      const dx = e.x - px;
+      const dy = e.y - py;
+      if (dx * dx + dy * dy > maxCandRangeSq) continue;
       candidates.push({
         item: { kind: 'enemy', enemy: e, x: e.x, y: e.y, depth: e.depth },
         x: e.x,
@@ -4278,25 +4363,47 @@ export class OverworldScene extends Phaser.Scene {
       });
     }
 
-    // Medium priority (2): Resource nodes (tools) and animals (sword)
+    // Medium priority (2): Resource nodes via spatial tile buckets (O(1) vs full-world scan) and animals
     if (!itemId.startsWith('sword')) {
-      for (const n of this.nodes) {
-        if (!n.active) continue;
-        if (n.requiredTool === 'shovel' && itemId !== 'shovel') continue;
-        if (itemId === 'shovel' && n.requiredTool !== 'shovel') continue;
-        if (n.requiredTool === 'fishing_rod' && itemId !== 'fishing_rod') continue;
-        if (itemId === 'fishing_rod' && n.kind !== 'fish_spot') continue;
-        const feet = n.getCollisionCenter();
-        candidates.push({
-          item: { kind: 'node', node: n, x: feet.x, y: feet.y, depth: n.depth },
-          x: feet.x,
-          y: feet.y,
-          priority: 2,
-          radius: n.solid ? n.collisionRadius : 4,
-        });
+      const tileRad = Math.ceil(maxCandRange / TILE_PX) + 1;
+      const ptx = Math.floor(px / TILE_PX);
+      const pty = Math.floor(py / TILE_PX);
+      const yMin = Math.max(0, pty - tileRad);
+      const yMax = Math.min(WORLD_TILES - 1, pty + tileRad);
+      const xMin = Math.max(0, ptx - tileRad);
+      const xMax = Math.min(WORLD_TILES - 1, ptx + tileRad);
+      for (let ty = yMin; ty <= yMax; ty++) {
+        for (let tx = xMin; tx <= xMax; tx++) {
+          const bucket = this.nodesByTile.get((ty << 10) | tx);
+          if (!bucket) continue;
+          for (let bi = 0; bi < bucket.length; bi++) {
+            const n = bucket[bi];
+            if (!n.active) continue;
+            if (n.requiredTool === 'shovel' && itemId !== 'shovel') continue;
+            if (itemId === 'shovel' && n.requiredTool !== 'shovel') continue;
+            if (n.requiredTool === 'fishing_rod' && itemId !== 'fishing_rod') continue;
+            if (itemId === 'fishing_rod' && n.kind !== 'fish_spot') continue;
+            const fx = n.x;
+            const fy = n.y + n.collisionOffsetY;
+            const dx = fx - px;
+            const dy = fy - py;
+            if (dx * dx + dy * dy > maxCandRangeSq) continue;
+            candidates.push({
+              item: { kind: 'node', node: n, x: fx, y: fy, depth: n.depth },
+              x: fx,
+              y: fy,
+              priority: 2,
+              radius: n.solid ? n.collisionRadius : 4,
+            });
+          }
+        }
       }
     } else {
-      for (const a of this.animals) {
+      for (let i = 0; i < this.animals.length; i++) {
+        const a = this.animals[i];
+        const dx = a.x - px;
+        const dy = a.y - py;
+        if (dx * dx + dy * dy > maxCandRangeSq) continue;
         candidates.push({
           item: { kind: 'animal', animal: a, x: a.x, y: a.y, depth: a.sprite.depth },
           x: a.x,
@@ -5288,6 +5395,7 @@ export class OverworldScene extends Phaser.Scene {
       this.hud.showToast(`BLUEPRINT UNLOCKED: ${bpName}!`);
     }
     this.nodes = this.nodes.filter((n) => n.active);
+    this.rebuildNodesByTile();
   }
 
   private getLighthouseMultiplier(x: number, y: number): number {
@@ -5444,28 +5552,37 @@ export class OverworldScene extends Phaser.Scene {
       if (!nearBridge) return false;
     }
 
-    for (const n of this.nodes) {
-      if (!n.active || !n.solid) continue;
-      if (Math.abs(n.tx - tx) > 1 || Math.abs(n.ty - ty) > 1) continue;
-      const c = n.getCollisionCenter();
-      if (Math.hypot(wx - c.x, wy - c.y) < n.collisionRadius) return false;
-    }
     for (let dy = -1; dy <= 1; dy++) {
       const ny = ty + dy;
       if (ny < 0 || ny >= WORLD_TILES) continue;
       for (let dx = -1; dx <= 1; dx++) {
         const nx = tx + dx;
         if (nx < 0 || nx >= WORLD_TILES) continue;
-        const bucket = this.buildingsByTile.get((ny << 10) | nx);
-        if (!bucket) continue;
-        for (const b of bucket) {
-          if (b.collidesAt(wx, wy)) return false;
+        const key = (ny << 10) | nx;
+        const nBucket = this.nodesByTile.get(key);
+        if (nBucket) {
+          for (let i = 0; i < nBucket.length; i++) {
+            const n = nBucket[i];
+            if (!n.active || !n.solid) continue;
+            const ddx = wx - n.x;
+            const ddy = wy - (n.y + n.collisionOffsetY);
+            if (ddx * ddx + ddy * ddy < n.collisionRadius * n.collisionRadius) return false;
+          }
+        }
+        const bBucket = this.buildingsByTile.get(key);
+        if (bBucket) {
+          for (let i = 0; i < bBucket.length; i++) {
+            if (bBucket[i].collidesAt(wx, wy)) return false;
+          }
         }
       }
     }
-    for (const npc of this.npcs) {
+    for (let i = 0; i < this.npcs.length; i++) {
+      const npc = this.npcs[i];
       if (npc.state === 'sleeping') continue;
-      if (Math.hypot(wx - npc.x, wy - (npc.y - 2)) < 11) return false;
+      const ddx = wx - npc.x;
+      const ddy = wy - (npc.y - 2);
+      if (ddx * ddx + ddy * ddy < 121) return false;
     }
     return true;
   };
@@ -6042,12 +6159,27 @@ export class OverworldScene extends Phaser.Scene {
     if (this.petActionCooldownMs > 0) this.petActionCooldownMs = Math.max(0, this.petActionCooldownMs - dt);
     if (this.stokeCooldownMs > 0) this.stokeCooldownMs = Math.max(0, this.stokeCooldownMs - dt);
 
-    // Synchronized traveling wave bobbing across visible wooden bridges
+    // Synchronized traveling wave bobbing + visibility culling across wooden bridges & freckle chunks
     const waveNowMs = this.time.now;
+    const camView = this.cameras.main.worldView;
     for (const b of this.bridgeSprites.values()) {
-      if (b.sprite.active && this.isNearCamera(b.sprite.x, b.sprite.y, 48)) {
+      if (!b.sprite.active) continue;
+      const near = this.isNearCamera(b.sprite.x, b.sprite.y, 48);
+      if (b.sprite.visible !== near) b.sprite.setVisible(near);
+      if (near) {
         b.sprite.y = computeBridgeBobY(b.tx, b.ty, waveNowMs, b.baseY);
       }
+    }
+    const chunkPx = 28 * TILE_PX;
+    for (const chunk of this.freckleChunks.values()) {
+      const x0 = chunk.cx * chunkPx;
+      const y0 = chunk.cy * chunkPx;
+      const vis =
+        x0 + chunkPx >= camView.x - 32 &&
+        x0 <= camView.right + 32 &&
+        y0 + chunkPx >= camView.y - 32 &&
+        y0 <= camView.bottom + 32;
+      if (chunk.img.visible !== vis) chunk.img.setVisible(vis);
     }
 
     // Periodic 60s autosave
@@ -6441,21 +6573,25 @@ export class OverworldScene extends Phaser.Scene {
             return null;
           }
           let best: Enemy | null = null;
-          let bestD = 135;
-          for (const e of this.enemies) {
+          let bestDSq = 135 * 135;
+          const px = this.player.x;
+          const py = this.player.y;
+          for (let i = 0; i < this.enemies.length; i++) {
+            const e = this.enemies[i];
             if (!e.active || e.isDead) continue;
+            const dx = e.x - px;
+            const dy = e.y - py;
+            const dSq = dx * dx + dy * dy;
+            if (dSq >= bestDSq) continue;
             if (
               this.isPlayerInsideHouseGroup(e.x, e.y) !== 0 ||
               this.hasHouseWallBetween(this.fox.x, this.fox.y, e.x, e.y) ||
-              this.hasHouseWallBetween(this.player.x, this.player.y, e.x, e.y)
+              this.hasHouseWallBetween(px, py, e.x, e.y)
             ) {
               continue;
             }
-            const d = Math.hypot(e.x - this.player.x, e.y - this.player.y);
-            if (d < bestD) {
-              bestD = d;
-              best = e;
-            }
+            bestDSq = dSq;
+            best = e;
           }
           return best ? { x: best.x, y: best.y } : null;
         },
@@ -7035,6 +7171,7 @@ export class OverworldScene extends Phaser.Scene {
         playerTx: Math.floor(this.player.x / TILE_PX),
         playerTy: Math.floor(this.player.y / TILE_PX),
         terrainGrid: this.terrainGrid,
+        terrainRevision: this.terrainRevision,
         bridges: this.cachedMinimapBridges,
         buildings: this.cachedMinimapBuildings,
         portals: this.dungeonPortals.map((p) => ({ tx: Math.floor(p.x / TILE_PX), ty: Math.floor(p.y / TILE_PX) })),

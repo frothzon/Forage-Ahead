@@ -866,10 +866,25 @@ export const QUESTS: QuestDef[] = [
   },
 ];
 
+const QUEST_BY_ID = new Map<string, QuestDef>(QUESTS.map((q) => [q.id, q]));
+const QUESTS_BY_NPC = new Map<string, QuestDef[]>();
+for (const q of QUESTS) {
+  let list = QUESTS_BY_NPC.get(q.npcId);
+  if (!list) {
+    list = [];
+    QUESTS_BY_NPC.set(q.npcId, list);
+  }
+  list.push(q);
+}
+for (const list of QUESTS_BY_NPC.values()) {
+  list.sort((a, b) => a.step - b.step);
+}
+const EMPTY_QUEST_LIST: QuestDef[] = [];
+
 export function getQuestById(id: string): QuestDef | undefined {
-  return QUESTS.find((q) => q.id === id);
+  return QUEST_BY_ID.get(id);
 }
 
 export function getQuestsForNpc(npcId: string): QuestDef[] {
-  return QUESTS.filter((q) => q.npcId === npcId).sort((a, b) => a.step - b.step);
+  return QUESTS_BY_NPC.get(npcId) ?? EMPTY_QUEST_LIST;
 }

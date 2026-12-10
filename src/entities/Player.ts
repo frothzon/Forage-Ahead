@@ -7,6 +7,13 @@ import { ITEMS } from '../data/items';
 import { vectorToDirection, type Direction } from './AnimationRegistry';
 import { applySafeKnockback } from './knockback';
 
+const HAND_OFFSETS: Record<Direction, { x: number; y: number; flipX: boolean; baseAngle: number }> = {
+  down: { x: 6, y: -5, flipX: false, baseAngle: 15 },
+  up: { x: -6, y: -9, flipX: true, baseAngle: -25 },
+  left: { x: -7, y: -6, flipX: true, baseAngle: -20 },
+  right: { x: 7, y: -6, flipX: false, baseAngle: 20 },
+};
+
 export class Player extends Phaser.GameObjects.Container {
   public sprite: Phaser.GameObjects.Sprite;
   public shadow: Phaser.GameObjects.Ellipse;
@@ -72,15 +79,12 @@ export class Player extends Phaser.GameObjects.Container {
     this.positionHeldItem();
   }
 
+  private lastHeldFacing: Direction | null = null;
+  private lastAnimReq = '';
+
   private positionHeldItem(): void {
     if (!this.heldItemSprite.visible) return;
-    const handOffsets: Record<Direction, { x: number; y: number; flipX: boolean; baseAngle: number }> = {
-      down: { x: 6, y: -5, flipX: false, baseAngle: 15 },
-      up: { x: -6, y: -9, flipX: true, baseAngle: -25 },
-      left: { x: -7, y: -6, flipX: true, baseAngle: -20 },
-      right: { x: 7, y: -6, flipX: false, baseAngle: 20 },
-    };
-    const off = handOffsets[this.facing];
+    const off = HAND_OFFSETS[this.facing];
     let swingAngle = off.baseAngle;
     let thrustX = 0;
     let thrustY = 0;
@@ -95,18 +99,24 @@ export class Player extends Phaser.GameObjects.Container {
     this.heldItemSprite.setPosition(off.x + thrustX, off.y + thrustY);
     this.heldItemSprite.setFlipX(off.flipX);
     this.heldItemSprite.setAngle(swingAngle);
-    if (this.facing === 'up') {
-      this.sendToBack(this.heldItemSprite);
-      this.sendToBack(this.shadow);
-    } else {
-      this.bringToTop(this.heldItemSprite);
+    if (this.lastHeldFacing !== this.facing) {
+      this.lastHeldFacing = this.facing;
+      if (this.facing === 'up') {
+        this.sendToBack(this.heldItemSprite);
+        this.sendToBack(this.shadow);
+      } else {
+        this.bringToTop(this.heldItemSprite);
+      }
     }
   }
 
   public playHeroAnim(anim: string, force = false): void {
+    const req = `${gameState.heroClass}:${anim}:${this.facing}`;
+    if (!force && this.lastAnimReq === req && this.sprite.anims.isPlaying) return;
     const key = `hero_${gameState.heroClass}_${anim}_${this.facing}`;
     const fallback = `hero_${gameState.heroClass}_idle_${this.facing}`;
     const target = this.scene.anims.exists(key) ? key : fallback;
+    this.lastAnimReq = req;
     if (!force && this.currentAnimKey === target && this.sprite.anims.isPlaying) return;
     this.currentAnimKey = target;
     this.sprite.play(target, true);

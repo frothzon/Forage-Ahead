@@ -102,7 +102,9 @@ export class AmbientCritterSystem {
       if (c.lifeMs > c.maxLifeMs - 500) {
         c.obj.setAlpha(Math.max(0, (c.maxLifeMs - c.lifeMs) / 500));
       }
-      c.obj.setDepth(c.obj.y + 24);
+      if (c.kind === 'butterfly') {
+        c.obj.setDepth(c.obj.y + 24);
+      }
     }
   }
 
@@ -152,8 +154,10 @@ export class AmbientCritterSystem {
       size = 1.8;
     }
 
-    const obj = this.scene.add.rectangle(x, y, size, size, color).setDepth(y + 24);
-    if (kind === 'firefly' || kind === 'ash' || kind === 'wisp' || kind === 'frost') {
+    const isAdditive = kind === 'firefly' || kind === 'ash' || kind === 'wisp' || kind === 'frost';
+    // Group additive critters onto a shared depth so all batch in 1 WebGL draw call instead of breaking Y-sorted batches
+    const obj = this.scene.add.rectangle(x, y, size, size, color).setDepth(isAdditive ? 8490 : y + 24);
+    if (isAdditive) {
       obj.setBlendMode(Phaser.BlendModes.ADD);
     }
     this.critters.push({
