@@ -297,6 +297,51 @@ describe('Pacing stat hooks, XP scaling & Progress UI', () => {
   });
 
   describe('GameState.recordStat Expedition Record hooks', () => {
+    it('awards Spire recovery once per new floor and caps both vitals', () => {
+      const state = new GameState();
+      state.reset('Beastmaster');
+      state.hp = state.energy = 1;
+      expect(state.recordSpireFloorClear(1)).toBe(true);
+      expect(state.hp).toBe(1 + Math.ceil(state.getMaxHp() / 4));
+      const energy = 1 + Math.ceil(state.getMaxEnergy() / 3);
+      expect(state.energy).toBe(energy);
+      expect(state.recordSpireFloorClear(1)).toBe(false);
+      expect(state.energy).toBe(energy);
+      state.hp = state.getMaxHp();
+      state.energy = state.getMaxEnergy();
+      expect(state.recordSpireFloorClear(2)).toBe(true);
+      expect(state.hp).toBe(state.getMaxHp());
+      expect(state.energy).toBe(state.getMaxEnergy());
+    });
+
+    it('counts a revival once and preserves it across save and reload', () => {
+      (globalThis as unknown as { localStorage: Storage }).localStorage = createMemoryStorage();
+      const state = new GameState();
+      state.reset('Beastmaster');
+      state.applyDeathRevival();
+      state.save();
+      const resumed = new GameState();
+      expect(resumed.load()).toBe(true);
+      expect(resumed.stats.deaths).toBe(1);
+    });
+
+    it('recovers Vitality HP only in safety and caps HP and energy at the equipment limits', () => {
+      const state = new GameState();
+      state.reset('Beastmaster');
+      state.unlockedSkills.add('magic_vitality');
+      state.hp = state.getMaxHp() - 1;
+      state.energy = 0;
+      state.recoverVitals(false);
+      expect(state.hp).toBe(state.getMaxHp() - 1);
+      expect(state.energy).toBeCloseTo(0.44);
+      state.recoverVitals(true);
+      expect(state.hp).toBe(state.getMaxHp());
+      expect(state.energy).toBeCloseTo(4.94);
+      state.energy = state.getMaxEnergy() - 0.1;
+      state.recoverVitals(true, true);
+      expect(state.energy).toBe(state.getMaxEnergy());
+    });
+
     it('increments itemsCrafted, structuresBuilt, and fishCaught accurately and ignores invalid amounts', () => {
       (globalThis as unknown as { localStorage: Storage }).localStorage = createMemoryStorage();
       const gs = new GameState();

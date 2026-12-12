@@ -24,20 +24,20 @@ export const tests = [
       const initialCoins = initialSnap?.coins ?? 0;
       ctx.logAssertion(`Initial inventory: wood=${initialWood}, stone=${initialStone}, coins=${initialCoins}`);
 
-      ctx.assert(await qaCall(page, 'spawnEntity', 'node', 'tree', 1, 0), 'Spawned tree node');
-      ctx.assert(await qaCall(page, 'spawnEntity', 'node', 'rock', 2, 0), 'Spawned rock node');
-      ctx.assert(await qaCall(page, 'spawnEntity', 'enemy', 'slime', 2, 1), 'Spawned slime enemy');
-
-      for (let i = 0; i < 4; i++) {
-        await qaCall(page, 'triggerAction', 'harvest_nearby');
-        await page.waitForTimeout(180);
+      ctx.assert(await qaCall(page, 'spawnEntity', 'node', 'rock', 1, 0), 'Placed a rock in pickaxe range');
+      for (let i = 0; i < 15; i++) {
+        await qaCall(page, 'triggerAction', 'harvest_nearby', {kind: 'rock'});
+        await page.waitForTimeout(350);
+        if ((await getSnapshot(page)).resourcesGathered > initialSnap.resourcesGathered) break;
       }
+      ctx.assert((await getSnapshot(page)).resourcesGathered > initialSnap.resourcesGathered, 'Destroyed a resource node with the selected tool');
+      ctx.assert(await qaCall(page, 'spawnEntity', 'enemy', 'slime', 2, 1), 'Spawned slime enemy');
       await holdKey(page, 'KeyD', 300);
       await pressKey(page, 'Space');
       await session.captureScreenshot('02_harvest_combo');
 
       for (let i = 0; i < 3; i++) {
-        await qaCall(page, 'triggerAction', 'attack_nearby');
+        await qaCall(page, 'triggerAction', 'attack_nearby', {itemId: 'sword_iron'});
         await page.waitForTimeout(200);
       }
       await page.waitForTimeout(600);
@@ -50,16 +50,8 @@ export const tests = [
       const woodAfter = snap.inventory?.wood ?? 0;
       const stoneAfter = snap.inventory?.stone ?? 0;
       const coinsAfter = snap.coins ?? 0;
-      const progressed =
-        woodAfter > initialWood ||
-        stoneAfter > initialStone ||
-        coinsAfter > initialCoins ||
-        snap.energy < initialSnap.energy ||
-        snap.level >= initialSnap.level;
-      ctx.assert(
-        progressed,
-        `Harvest/combat progression observed (wood ${initialWood}->${woodAfter}, stone ${initialStone}->${stoneAfter}, coins ${initialCoins}->${coinsAfter})`,
-      );
+      ctx.assert(woodAfter > initialWood || stoneAfter > initialStone || coinsAfter > initialCoins,
+        `Picked up drops (wood ${initialWood} to ${woodAfter}, stone ${initialStone} to ${stoneAfter}, coins ${initialCoins} to ${coinsAfter})`);
       ctx.setTelemetry(snap);
     },
   },

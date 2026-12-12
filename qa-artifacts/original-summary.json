@@ -1,0 +1,696 @@
+{
+  "timestamp": "2026-12-12T08:50:24.761Z",
+  "commit": "unknown",
+  "total": 8,
+  "passed": 3,
+  "failed": 5,
+  "totalDurationMs": 88836,
+  "results": [
+    {
+      "id": "boot_title_to_tutorial",
+      "title": "Title boot, hero class cycling, and tutorial entry",
+      "category": "Overworld",
+      "status": "pass",
+      "durationMs": 9014,
+      "screenshots": [
+        {
+          "label": "01_title_screen",
+          "path": "screenshots/boot_title_to_tutorial__01_title_screen.png"
+        },
+        {
+          "label": "01_tutorial_start",
+          "path": "screenshots/boot_title_to_tutorial__01_tutorial_start.png"
+        }
+      ],
+      "video": null,
+      "telemetry": {
+        "scene": "TutorialDungeonScene",
+        "heroClass": "Beastmaster",
+        "level": 1,
+        "hp": 60,
+        "maxHp": 60,
+        "energy": 60,
+        "maxEnergy": 60,
+        "coins": 25,
+        "ownedIslandsCount": 1,
+        "clearedDungeons": [],
+        "activeModal": "none",
+        "activeWeather": "clear",
+        "timeOfDay": 0.5,
+        "playerPos": {
+          "x": 128,
+          "y": 96
+        },
+        "tutorialCompleted": false,
+        "hotbar": [
+          "",
+          "",
+          "",
+          "",
+          "berries",
+          "",
+          "",
+          "",
+          ""
+        ],
+        "inventory": {
+          "berries": 4
+        }
+      },
+      "assertions": [
+        "Canvas size 1280x720 > 200x200",
+        "Selected hero class Beastmaster",
+        "Selected hero class Gladiator",
+        "Selected hero class Sorcerer",
+        "Selected hero class Swashbuckler",
+        "Selected hero class Beastmaster",
+        "Triggered start_tutorial from TitleScene",
+        "Scene transitioned to TutorialDungeonScene",
+        "tutorialCompleted is false (got false)",
+        "Hotbar contains berries (slot 5 = berries)",
+        "Tutorial hotbar: [\"\",\"\",\"\",\"\",\"berries\",\"\",\"\",\"\",\"\"]"
+      ],
+      "errors": [],
+      "failureMessage": ""
+    },
+    {
+      "id": "harvest_and_familiar",
+      "title": "Overworld harvesting, loot pickup, and Beastmaster familiar combat",
+      "category": "Overworld",
+      "status": "fail",
+      "durationMs": 9368,
+      "screenshots": [
+        {
+          "label": "02_harvest_combo",
+          "path": "screenshots/harvest_and_familiar__02_harvest_combo.png"
+        },
+        {
+          "label": "02_familiar_combat",
+          "path": "screenshots/harvest_and_familiar__02_familiar_combat.png"
+        }
+      ],
+      "video": null,
+      "telemetry": {
+        "scene": "OverworldScene",
+        "heroClass": "Beastmaster",
+        "level": 6,
+        "hp": 99,
+        "maxHp": 120,
+        "energy": 78.38,
+        "maxEnergy": 90,
+        "coins": 2500,
+        "ownedIslandsCount": 1,
+        "clearedDungeons": [],
+        "activeModal": "none",
+        "activeWeather": "sunny",
+        "timeOfDay": 0.32763361111111083,
+        "playerPos": {
+          "x": 1129,
+          "y": 1112
+        },
+        "tutorialCompleted": true,
+        "hotbar": [
+          "pickaxe",
+          "steel_sword",
+          "bow",
+          "fire_rod",
+          "bomb",
+          "hoe",
+          "watering_can",
+          "potion_red"
+        ],
+        "inventory": {
+          "shovel": 1,
+          "fishing_rod": 1,
+          "wood": 70,
+          "stone": 65,
+          "berries": 15,
+          "pickaxe": 1,
+          "sword": 1,
+          "hoe": 1,
+          "watering_can": 1,
+          "potion_red": 13,
+          "coal": 50,
+          "iron_ore": 50,
+          "gold_ore": 50,
+          "crystal": 50,
+          "obsidian": 50,
+          "iron_ingot": 50,
+          "gold_ingot": 50,
+          "slime_gel": 50,
+          "bone": 50,
+          "amber": 50,
+          "demon_horn": 50,
+          "carrot": 10,
+          "fish": 10,
+          "cooked_fish": 10,
+          "potion_blue": 10,
+          "bomb": 15,
+          "bow": 1,
+          "fire_rod": 1
+        }
+      },
+      "assertions": [
+        "Initial inventory: wood=70, stone=65, coins=2500",
+        "Spawned tree node",
+        "Spawned rock node",
+        "Spawned slime enemy",
+        "Scene is OverworldScene (got OverworldScene)",
+        "Hero class is Beastmaster (got Beastmaster)",
+        "Harvest/combat progression observed (wood 70->70, stone 65->65, coins 2500->2500)"
+      ],
+      "errors": [
+        "[console.error] Failed to load resource: the server responded with a status of 404 (Not Found)"
+      ],
+      "failureMessage": "Error: Captured 1 runtime/console error(s):\n[console.error] Failed to load resource: the server responded with a status of 404 (Not Found)\n    at Object.assertNoErrors (tests/e2e/helpers/gameHarness.mjs:132:13)\n    at executeSingleTest (tests/e2e/runner.mjs:122:15)\n    at async worker (tests/e2e/runner.mjs:188:19)\n    at async Promise.all (index 0)\n    at async runWithPool (tests/e2e/runner.mjs:199:3)\n    at async main (tests/e2e/runner.mjs:249:21)"
+    },
+    {
+      "id": "build_craft_and_crops",
+      "title": "Crop tilling/watering, forge building, crafting queue, and bomb blast",
+      "category": "Overworld",
+      "status": "fail",
+      "durationMs": 10109,
+      "screenshots": [
+        {
+          "label": "02_farm_and_forge",
+          "path": "screenshots/build_craft_and_crops__02_farm_and_forge.png"
+        },
+        {
+          "label": "02_craft_queue",
+          "path": "screenshots/build_craft_and_crops__02_craft_queue.png"
+        }
+      ],
+      "video": null,
+      "telemetry": {
+        "scene": "OverworldScene",
+        "heroClass": "Beastmaster",
+        "level": 6,
+        "hp": 120,
+        "maxHp": 120,
+        "energy": 87.88,
+        "maxEnergy": 90,
+        "coins": 2500,
+        "ownedIslandsCount": 1,
+        "clearedDungeons": [],
+        "activeModal": "none",
+        "activeWeather": "sunny",
+        "timeOfDay": 0.3300414722222223,
+        "playerPos": {
+          "x": 1128,
+          "y": 1128
+        },
+        "tutorialCompleted": true,
+        "hotbar": [
+          "pickaxe",
+          "steel_sword",
+          "bow",
+          "fire_rod",
+          "bomb",
+          "hoe",
+          "watering_can",
+          "potion_red"
+        ],
+        "inventory": {
+          "shovel": 1,
+          "fishing_rod": 1,
+          "wood": 190,
+          "stone": 185,
+          "berries": 15,
+          "pickaxe": 1,
+          "sword": 1,
+          "hoe": 1,
+          "watering_can": 1,
+          "potion_red": 13,
+          "coal": 89,
+          "iron_ore": 91,
+          "gold_ore": 50,
+          "crystal": 50,
+          "obsidian": 50,
+          "iron_ingot": 50,
+          "gold_ingot": 50,
+          "slime_gel": 50,
+          "bone": 50,
+          "amber": 50,
+          "demon_horn": 50,
+          "carrot": 10,
+          "fish": 10,
+          "cooked_fish": 10,
+          "potion_blue": 10,
+          "bomb": 15,
+          "bow": 1,
+          "fire_rod": 1
+        }
+      },
+      "assertions": [
+        "Tilled, planted, and watered carrot crop",
+        "Tilled, planted, and watered starfruit crop",
+        "Spawned furnace",
+        "Spawned anvil",
+        "Enqueued iron_ingot craft",
+        "Spawned iron_vein node",
+        "Placed bomb near iron_vein",
+        "Scene is OverworldScene (got OverworldScene)"
+      ],
+      "errors": [
+        "[console.error] Failed to load resource: the server responded with a status of 404 (Not Found)"
+      ],
+      "failureMessage": "Error: Captured 1 runtime/console error(s):\n[console.error] Failed to load resource: the server responded with a status of 404 (Not Found)\n    at Object.assertNoErrors (tests/e2e/helpers/gameHarness.mjs:132:13)\n    at executeSingleTest (tests/e2e/runner.mjs:122:15)\n    at async worker (tests/e2e/runner.mjs:188:19)\n    at async Promise.all (index 0)\n    at async runWithPool (tests/e2e/runner.mjs:199:3)\n    at async main (tests/e2e/runner.mjs:249:21)"
+    },
+    {
+      "id": "biome_weather_matrix",
+      "title": "Biome teleportation, weather particles, and day/night lighting matrix",
+      "category": "Overworld",
+      "status": "fail",
+      "durationMs": 13482,
+      "screenshots": [
+        {
+          "label": "03_grassland_noon",
+          "path": "screenshots/biome_weather_matrix__03_grassland_noon.png"
+        },
+        {
+          "label": "03_desert_sandstorm",
+          "path": "screenshots/biome_weather_matrix__03_desert_sandstorm.png"
+        },
+        {
+          "label": "03_frost_night",
+          "path": "screenshots/biome_weather_matrix__03_frost_night.png"
+        },
+        {
+          "label": "03_infernal_dusk",
+          "path": "screenshots/biome_weather_matrix__03_infernal_dusk.png"
+        }
+      ],
+      "video": null,
+      "telemetry": {
+        "scene": "OverworldScene",
+        "heroClass": "Beastmaster",
+        "level": 6,
+        "hp": 95,
+        "maxHp": 120,
+        "energy": 90,
+        "maxEnergy": 90,
+        "coins": 2500,
+        "ownedIslandsCount": 8,
+        "clearedDungeons": [],
+        "activeModal": "none",
+        "activeWeather": "cloudy",
+        "timeOfDay": 0.68,
+        "playerPos": {
+          "x": 2018,
+          "y": 226
+        },
+        "tutorialCompleted": true,
+        "hotbar": [
+          "pickaxe",
+          "steel_sword",
+          "bow",
+          "fire_rod",
+          "bomb",
+          "hoe",
+          "watering_can",
+          "potion_red"
+        ],
+        "inventory": {
+          "shovel": 1,
+          "fishing_rod": 1,
+          "wood": 70,
+          "stone": 65,
+          "berries": 15,
+          "pickaxe": 1,
+          "sword": 1,
+          "hoe": 1,
+          "watering_can": 1,
+          "potion_red": 13,
+          "coal": 50,
+          "iron_ore": 50,
+          "gold_ore": 50,
+          "crystal": 50,
+          "obsidian": 50,
+          "iron_ingot": 50,
+          "gold_ingot": 50,
+          "slime_gel": 50,
+          "bone": 50,
+          "amber": 50,
+          "demon_horn": 50,
+          "carrot": 10,
+          "fish": 10,
+          "cooked_fish": 10,
+          "potion_blue": 10,
+          "bomb": 15,
+          "bow": 1,
+          "fire_rod": 1
+        }
+      },
+      "assertions": [
+        "Teleported to Grassland (2, 2)",
+        "Set environment 0.35 sunny",
+        "Teleported to Desert (3, 3)",
+        "Set environment 0.68 sandstorm",
+        "Teleported to Frostlands (2, 0)",
+        "Set environment 0.88 snow",
+        "Spawned Frostlands bonfire",
+        "Teleported to Infernal Volcano (4, 0)",
+        "Set environment 0.68 cloudy",
+        "Spawned Volcano bonfire",
+        "Scene is OverworldScene (got OverworldScene)",
+        "Weather updated to cloudy (got cloudy)",
+        "timeOfDay updated near 0.68 (got 0.68)"
+      ],
+      "errors": [
+        "[console.error] Failed to load resource: the server responded with a status of 404 (Not Found)"
+      ],
+      "failureMessage": "Error: Captured 1 runtime/console error(s):\n[console.error] Failed to load resource: the server responded with a status of 404 (Not Found)\n    at Object.assertNoErrors (tests/e2e/helpers/gameHarness.mjs:132:13)\n    at executeSingleTest (tests/e2e/runner.mjs:122:15)\n    at async worker (tests/e2e/runner.mjs:188:19)\n    at async Promise.all (index 0)\n    at async runWithPool (tests/e2e/runner.mjs:199:3)\n    at async main (tests/e2e/runner.mjs:249:21)"
+    },
+    {
+      "id": "house_interior_and_test",
+      "title": "House tileset test scene and HouseScene bed rest",
+      "category": "Overworld",
+      "status": "pass",
+      "durationMs": 12082,
+      "screenshots": [
+        {
+          "label": "03_house_tileset_sheet",
+          "path": "screenshots/house_interior_and_test__03_house_tileset_sheet.png"
+        },
+        {
+          "label": "03_house_interior",
+          "path": "screenshots/house_interior_and_test__03_house_interior.png"
+        }
+      ],
+      "video": null,
+      "telemetry": {
+        "scene": "HouseScene",
+        "heroClass": "Beastmaster",
+        "level": 1,
+        "hp": 60,
+        "maxHp": 60,
+        "energy": 60,
+        "maxEnergy": 60,
+        "coins": 25,
+        "ownedIslandsCount": 1,
+        "clearedDungeons": [],
+        "activeModal": "none",
+        "activeWeather": "clear",
+        "timeOfDay": 0.5,
+        "playerPos": {
+          "x": 336,
+          "y": 208
+        },
+        "tutorialCompleted": true,
+        "hotbar": [
+          "pickaxe",
+          "sword",
+          "axe",
+          "hoe",
+          "watering_can",
+          "fishing_rod",
+          "potion_red",
+          ""
+        ],
+        "inventory": {
+          "shovel": 1,
+          "fishing_rod": 1,
+          "wood": 20,
+          "stone": 15,
+          "berries": 5,
+          "pickaxe": 1,
+          "sword": 1,
+          "hoe": 1,
+          "watering_can": 1,
+          "potion_red": 3
+        }
+      },
+      "assertions": [
+        "Scene is HouseScene (got HouseScene)",
+        "Rested at bed in HouseScene",
+        "Restored full HP (60/60) and Energy (60/60)"
+      ],
+      "errors": [],
+      "failureMessage": ""
+    },
+    {
+      "id": "dungeon_room_and_boss",
+      "title": "WFC dungeon combat, chest loot, and Void Dragon boss fight",
+      "category": "Dungeons",
+      "status": "pass",
+      "durationMs": 15968,
+      "screenshots": [
+        {
+          "label": "04_dungeon_wfc_room",
+          "path": "screenshots/dungeon_room_and_boss__04_dungeon_wfc_room.png"
+        },
+        {
+          "label": "04_void_dragon_fight",
+          "path": "screenshots/dungeon_room_and_boss__04_void_dragon_fight.png"
+        }
+      ],
+      "video": null,
+      "telemetry": {
+        "scene": "DungeonScene",
+        "heroClass": "Beastmaster",
+        "level": 18,
+        "hp": 539,
+        "maxHp": 611,
+        "energy": 362,
+        "maxEnergy": 367,
+        "coins": 50000,
+        "ownedIslandsCount": 1,
+        "clearedDungeons": [],
+        "activeModal": "none",
+        "activeWeather": "clear",
+        "timeOfDay": 0.5,
+        "playerPos": {
+          "x": 352,
+          "y": 128
+        },
+        "tutorialCompleted": true,
+        "hotbar": [
+          "pickaxe",
+          "dragon_blade",
+          "fire_rod",
+          "thunder_rod",
+          "ice_rod",
+          "bow",
+          "bomb",
+          "potion_red"
+        ],
+        "inventory": {
+          "shovel": 1,
+          "fishing_rod": 1,
+          "wood": 70,
+          "stone": 65,
+          "berries": 15,
+          "pickaxe": 1,
+          "sword": 1,
+          "hoe": 1,
+          "watering_can": 1,
+          "potion_red": 15,
+          "coal": 50,
+          "iron_ore": 50,
+          "gold_ore": 50,
+          "crystal": 50,
+          "obsidian": 50,
+          "iron_ingot": 50,
+          "gold_ingot": 50,
+          "slime_gel": 50,
+          "bone": 50,
+          "amber": 50,
+          "demon_horn": 50,
+          "carrot": 10,
+          "fish": 10,
+          "cooked_fish": 10,
+          "potion_blue": 10,
+          "bomb": 30,
+          "bow": 1,
+          "fire_rod": 1,
+          "necro_rod": 1,
+          "thunder_rod": 1
+        }
+      },
+      "assertions": [
+        "Scene is DungeonScene (got DungeonScene)",
+        "Boss scene is DungeonScene (got DungeonScene)",
+        "Fired relic rod thunder_rod at Void Dragon",
+        "Fired relic rod fire_rod at Void Dragon",
+        "Fired relic rod ice_rod at Void Dragon"
+      ],
+      "errors": [],
+      "failureMessage": ""
+    },
+    {
+      "id": "hud_modals_and_fishing",
+      "title": "HUD modals (Inventory, Craft, Skills, World Map) & Fishing Minigame",
+      "category": "UI",
+      "status": "fail",
+      "durationMs": 11408,
+      "screenshots": [
+        {
+          "label": "05_modal_skills",
+          "path": "screenshots/hud_modals_and_fishing__05_modal_skills.png"
+        },
+        {
+          "label": "05_modal_world_map",
+          "path": "screenshots/hud_modals_and_fishing__05_modal_world_map.png"
+        },
+        {
+          "label": "05_fishing_minigame",
+          "path": "screenshots/hud_modals_and_fishing__05_fishing_minigame.png"
+        }
+      ],
+      "video": null,
+      "telemetry": {
+        "scene": "OverworldScene",
+        "heroClass": "Beastmaster",
+        "level": 6,
+        "hp": 120,
+        "maxHp": 120,
+        "energy": 90,
+        "maxEnergy": 90,
+        "coins": 4955,
+        "ownedIslandsCount": 2,
+        "clearedDungeons": [],
+        "activeModal": "none",
+        "activeWeather": "sunny",
+        "timeOfDay": 0.33392041666666716,
+        "playerPos": {
+          "x": 1128,
+          "y": 1128
+        },
+        "tutorialCompleted": true,
+        "hotbar": [
+          "pickaxe",
+          "steel_sword",
+          "bow",
+          "fire_rod",
+          "bomb",
+          "hoe",
+          "watering_can",
+          "potion_red"
+        ],
+        "inventory": {
+          "shovel": 1,
+          "fishing_rod": 1,
+          "wood": 70,
+          "stone": 65,
+          "berries": 15,
+          "pickaxe": 1,
+          "sword": 1,
+          "hoe": 1,
+          "watering_can": 1,
+          "potion_red": 13,
+          "coal": 50,
+          "iron_ore": 50,
+          "gold_ore": 50,
+          "crystal": 50,
+          "obsidian": 50,
+          "iron_ingot": 50,
+          "gold_ingot": 50,
+          "slime_gel": 50,
+          "bone": 50,
+          "amber": 50,
+          "demon_horn": 50,
+          "carrot": 10,
+          "fish": 10,
+          "cooked_fish": 10,
+          "potion_blue": 10,
+          "bomb": 15,
+          "bow": 1,
+          "fire_rod": 1
+        }
+      },
+      "assertions": [
+        "Expected activeModal === 'inventory', got 'inventory'",
+        "Expected inventory modal closed via Escape, got 'none'",
+        "Expected activeModal === 'craft', got 'craft'",
+        "Expected craft modal closed, got 'none'",
+        "Expected activeModal === 'skills', got 'skills'",
+        "Unlocked first available skill via triggerAction",
+        "Expected skills modal closed, got 'none'",
+        "Expected activeModal === 'map', got 'map'",
+        "Purchased adjacent island via triggerAction",
+        "Owned islands increased after purchase (1 -> 2)",
+        "Started fishing minigame via triggerAction",
+        "#fish-bar is visible in fishing minigame overlay"
+      ],
+      "errors": [
+        "[console.error] Failed to load resource: the server responded with a status of 404 (Not Found)"
+      ],
+      "failureMessage": "Error: Captured 1 runtime/console error(s):\n[console.error] Failed to load resource: the server responded with a status of 404 (Not Found)\n    at Object.assertNoErrors (tests/e2e/helpers/gameHarness.mjs:132:13)\n    at executeSingleTest (tests/e2e/runner.mjs:122:15)\n    at async worker (tests/e2e/runner.mjs:188:19)\n    at async Promise.all (index 0)\n    at async runWithPool (tests/e2e/runner.mjs:199:3)\n    at async main (tests/e2e/runner.mjs:249:21)"
+    },
+    {
+      "id": "android_touch_controls",
+      "title": "Mobile touch viewport (landscape & portrait) and HUD bounds",
+      "category": "Mobile",
+      "status": "fail",
+      "durationMs": 7184,
+      "screenshots": [
+        {
+          "label": "06_mobile_landscape",
+          "path": "screenshots/android_touch_controls__06_mobile_landscape.png"
+        },
+        {
+          "label": "06_mobile_portrait",
+          "path": "screenshots/android_touch_controls__06_mobile_portrait.png"
+        }
+      ],
+      "video": null,
+      "telemetry": {
+        "scene": "OverworldScene",
+        "heroClass": "Beastmaster",
+        "level": 1,
+        "hp": 60,
+        "maxHp": 60,
+        "energy": 60,
+        "maxEnergy": 60,
+        "coins": 25,
+        "ownedIslandsCount": 1,
+        "clearedDungeons": [],
+        "activeModal": "none",
+        "activeWeather": "sunny",
+        "timeOfDay": 0.3252320000000002,
+        "playerPos": {
+          "x": 1128,
+          "y": 1128
+        },
+        "tutorialCompleted": true,
+        "hotbar": [
+          "pickaxe",
+          "sword",
+          "axe",
+          "hoe",
+          "watering_can",
+          "fishing_rod",
+          "potion_red",
+          ""
+        ],
+        "inventory": {
+          "shovel": 1,
+          "fishing_rod": 1,
+          "wood": 20,
+          "stone": 15,
+          "berries": 5,
+          "pickaxe": 1,
+          "sword": 1,
+          "hoe": 1,
+          "watering_can": 1,
+          "potion_red": 3
+        }
+      },
+      "assertions": [
+        "#hud-root is present and visible",
+        "Landscape canvas fills viewport cleanly (844x390)",
+        "#hud-touch-controls is rendered and visible",
+        "Mobile touch joystick (#hud-touch-joy) is visible",
+        "Mobile action & dash buttons are visible",
+        "All visible HUD interactive controls fit within landscape viewport bounds",
+        "Mobile inventory modal opened (inventory)",
+        "Mobile inventory modal closed (none)",
+        "Portrait canvas resized (390x844)"
+      ],
+      "errors": [
+        "[console.error] Failed to load resource: the server responded with a status of 404 (Not Found)"
+      ],
+      "failureMessage": "Error: Captured 1 runtime/console error(s):\n[console.error] Failed to load resource: the server responded with a status of 404 (Not Found)\n    at Object.assertNoErrors (tests/e2e/helpers/gameHarness.mjs:132:13)\n    at executeSingleTest (tests/e2e/runner.mjs:122:15)\n    at async worker (tests/e2e/runner.mjs:188:19)\n    at async Promise.all (index 0)\n    at async runWithPool (tests/e2e/runner.mjs:199:3)\n    at async main (tests/e2e/runner.mjs:249:21)"
+    }
+  ]
+}

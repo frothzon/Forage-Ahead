@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+import './ui/expedition.css';
 import { onSettingsChange, settingsStore, type FpsLimit } from './core/GameSettings';
 import { musicEngine } from './core/MusicEngine';
 import { isMobileTouchDevice } from './core/Platform';

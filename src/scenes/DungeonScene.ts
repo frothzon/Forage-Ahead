@@ -22,8 +22,7 @@ import { DUNGEON_THEME_VISUALS } from '../data/dungeonTilesets';
 import { DUNGEON_PUZZLE_RIDDLES, ensureDungeonPuzzleTextures } from '../world/DungeonPuzzleArt';
 import { tryActivateGadget } from '../entities/GadgetHelper';
 import { getBlueprintsForMonster, tryUnlockBlueprintFromPool } from '../data/blueprints';
-import type { DungeonId } from '../data/islands';
-import { TILE_PX } from '../data/islands';
+import { DUNGEON_RELICS, TILE_PX, type DungeonId } from '../data/islands';
 import {
   crumbleStoneBlocks,
   drawSlashArc,
@@ -96,7 +95,7 @@ const DUNGEON_CONFIGS: Record<DungeonId, DungeonConfig> = {
     wallTint: 0x2d293b,
     minions: ['Skeleton', 'Vampire'],
     bossId: 'Lich',
-    relicId: 'necro_rod',
+    relicId: DUNGEON_RELICS.skull_crypt,
     chestLoot: [
       { itemId: 'bone', count: 5 },
       { itemId: 'potion_red', count: 2 },
@@ -109,7 +108,7 @@ const DUNGEON_CONFIGS: Record<DungeonId, DungeonConfig> = {
     wallTint: 0x4f3b26,
     minions: ['Mummy', 'Anubis Warrior'],
     bossId: 'Purple Worm',
-    relicId: 'thunder_rod',
+    relicId: DUNGEON_RELICS.sunken_tomb,
     chestLoot: [
       { itemId: 'amber', count: 5 },
       { itemId: 'gold_ingot', count: 2 },
@@ -122,7 +121,7 @@ const DUNGEON_CONFIGS: Record<DungeonId, DungeonConfig> = {
     wallTint: 0x2e4e63,
     minions: ['Frost Salamander', 'Ice Golem'],
     bossId: 'Frost Giant',
-    relicId: 'ice_rod',
+    relicId: DUNGEON_RELICS.frost_cavern,
     chestLoot: [
       { itemId: 'crystal', count: 5 },
       { itemId: 'potion_blue', count: 2 },
@@ -135,7 +134,7 @@ const DUNGEON_CONFIGS: Record<DungeonId, DungeonConfig> = {
     wallTint: 0x38171b,
     minions: ['Imp', 'Demon'],
     bossId: 'Adult Red Dragon',
-    relicId: 'fire_rod',
+    relicId: DUNGEON_RELICS.infernal_sanctum,
     chestLoot: [
       { itemId: 'obsidian', count: 5 },
       { itemId: 'demon_horn', count: 4 },
@@ -148,7 +147,7 @@ const DUNGEON_CONFIGS: Record<DungeonId, DungeonConfig> = {
     wallTint: 0x1b122b,
     minions: ['Pixie', 'Owlbear'],
     bossId: 'Oni',
-    relicId: 'void_rod',
+    relicId: DUNGEON_RELICS.void_spire,
     chestLoot: [
       { itemId: 'void_shard', count: 2 },
       { itemId: 'astral_essence', count: 1 },
@@ -333,6 +332,7 @@ export class DungeonScene extends Phaser.Scene {
   private switches: Array<{ x: number; y: number; spr: Phaser.GameObjects.Image; active: boolean }> = [];
   private bossGateGroup?: Phaser.GameObjects.Group;
   private gateOpen = false;
+  private recoveryElapsedMs = 0;
   private relicSpawned = false;
   private promoTimeline: PromoTimeline | null = null;
   private swordTargeter = new SwordAutoTargeter<Enemy>();
@@ -408,6 +408,7 @@ export class DungeonScene extends Phaser.Scene {
   }
 
   create(): void {
+    this.recoveryElapsedMs = 0;
     this.enemies = [];
     this.drops = [];
     this.projectiles = [];
@@ -830,9 +831,13 @@ export class DungeonScene extends Phaser.Scene {
     }
 
     // Room 1 & Room 2 Minions
-    this.enemies.push(new Enemy(this, this.cfg.minions[0], 7 * TILE_PX + 8, 7 * TILE_PX + 8));
-    this.enemies.push(new Enemy(this, this.cfg.minions[1], 14 * TILE_PX + 8, 5 * TILE_PX + 8));
-    this.enemies.push(new Enemy(this, this.cfg.minions[0], 17 * TILE_PX + 8, 10 * TILE_PX + 8));
+    const roster = this.cfg.minions;
+    const first = ((this.voidFloor - 1) % 5) * 2;
+    const spawns = [[7, 7], [14, 5], [17, 10]];
+    spawns.forEach(([tx, ty], index) => {
+      const id = roster[(first + index) % roster.length];
+      this.enemies.push(new Enemy(this, id, tx * TILE_PX + 8, ty * TILE_PX + 8));
+    });
 
     // Boss in Room 3 (East Arena)
     this.boss = new Enemy(this, this.cfg.bossId, 26 * TILE_PX + 8, 8 * TILE_PX);
@@ -1534,10 +1539,16 @@ export class DungeonScene extends Phaser.Scene {
     return false;
   }
 
+  private isBossProtected(enemy: Enemy): boolean {
+    return enemy === this.boss && (this.wfcLayout
+      ? this.currentRoomId !== this.wfcLayout.bossRoomId
+      : !this.gateOpen);
+  }
+
   private getSwordCombatCandidates(): Array<SwordAutoTargetCandidate<Enemy>> {
     const candidates: Array<SwordAutoTargetCandidate<Enemy>> = [];
     for (const e of this.enemies) {
-      if (e.active && !e.isDead && !(e === this.boss && !this.gateOpen)) {
+      if (e.active && !e.isDead && !this.isBossProtected(e)) {
         candidates.push({ item: e, x: e.x, y: e.y, priority: 3 });
       }
     }
@@ -1650,7 +1661,7 @@ export class DungeonScene extends Phaser.Scene {
         let primaryLoose: Enemy | null = null;
         let primaryLooseDist = Infinity;
         for (const e of this.enemies) {
-          if (!e.active || e.isDead || (!this.wfcLayout && e === this.boss && !this.gateOpen)) continue;
+          if (!e.active || e.isDead || this.isBossProtected(e)) continue;
           const edx = e.x - this.player.x;
           const edy = e.y - this.player.y;
           const d = Math.hypot(edx, edy);
@@ -1685,7 +1696,7 @@ export class DungeonScene extends Phaser.Scene {
 
           const chainDmg = computeChainLightningDamage(dmg);
           for (const e of this.enemies) {
-            if (e === primary || !e.active || e.isDead || (!this.wfcLayout && e === this.boss && !this.gateOpen)) {
+            if (e === primary || !e.active || e.isDead || this.isBossProtected(e)) {
               continue;
             }
             if (Math.hypot(e.x - primary.x, e.y - primary.y) > 96) continue;
@@ -1805,11 +1816,11 @@ export class DungeonScene extends Phaser.Scene {
     }
   }
 
-  private damageEnemy(enemy: Enemy, baseDmg: number, dirX: number, dirY: number): void {
-    const crit = Math.random() < gameState.getCritChance(this.player.dodgeMomentumMs > 0 ? 15 : 0);
-    const scale = gameState.getDamageScaleVsEnemy(enemy.def.level);
-    const rawDmg = crit ? Math.round(baseDmg * 2) : baseDmg;
-    const dmg = Math.max(1, Math.round(rawDmg * scale.dealMult));
+  private damageEnemy(enemy: Enemy, baseDmg: number, dirX: number, dirY: number, familiarCrit?: boolean): void {
+    if (!enemy.active || enemy.isDead || this.isBossProtected(enemy)) return;
+    const mastery = gameState.getGodslayerMultiplier(enemy === this.boss || !!enemy.def.isBoss, this.cfg.id === 'void_spire' ? enemy.def.level : 0);
+    const { crit, damage: dmg } = gameState.getHeroHit(baseDmg * mastery, enemy.def.level, this.player.dodgeMomentumMs > 0,
+      familiarCrit === undefined && enemy.spotterMarkMs > 0, familiarCrit);
     this.cameraRig.kick(dirX, dirY, crit ? 3.5 : 2.2, 80);
     if (crit) {
       this.fx.play('crit_strike', { x: enemy.x, y: enemy.y - 4 });
@@ -1907,13 +1918,22 @@ export class DungeonScene extends Phaser.Scene {
         this.cameraRig.zoomPunch(0.05, 150);
         this.hud.setBossBar(null);
         if (this.cfg.id === 'void_spire') {
-          gameState.voidSpireHighestFloor = Math.max(gameState.voidSpireHighestFloor, this.voidFloor);
-          if (this.voidFloor >= 15 && !gameState.isGearOwned('void_rod')) {
-            gameState.addItem('void_rod', 1);
-            this.hud.showToast(`FLOOR ${this.voidFloor} CLEARED! Unlocked Void Singularity Rod!`);
-          } else if (this.voidFloor >= 20 && !gameState.finalBossDefeated) {
+          if (gameState.recordSpireFloorClear(this.voidFloor)) {
+            spawnFloatingText(this, this.player.x, this.player.y - 18, 'Guardian cleared - HP & energy restored', '#9ff5cb');
+          }
+          const rodDue = this.voidFloor >= 15 && !gameState.isGearOwned('void_rod');
+          if (rodDue) gameState.claimDungeonRelic(this.cfg.relicId);
+          if (this.voidFloor >= 20 && !gameState.finalBossDefeated) {
             gameState.finalBossDefeated = true;
-            this.hud.showToast('OBSIDIAN SOVEREIGN DEFEATED! GRAND VICTORY UNLOCKED!');
+            revealSequence.show({
+              title: 'GRAND VICTORY',
+              subtitle: 'Vaelkor has fallen. The archipelago is free.',
+              badgeText: 'Void Spire · Floor 20',
+              iconKey: 'boss_portraits/AncientBlackDragon_frame',
+              accentColor: '#e6bb74',
+            });
+          } else if (rodDue) {
+            this.hud.showToast(gameState.isGearOwned('void_rod') ? 'Unlocked Void Singularity Rod!' : 'Bag full · Collect your Void Singularity Rod in Journal → Field kit.');
           } else {
             this.hud.showToast(`Floor ${this.voidFloor} Cleared! Enter Next Floor Portal ->`);
           }
@@ -1933,12 +1953,12 @@ export class DungeonScene extends Phaser.Scene {
           this.nextFloorPortal = this.add.container(nx, ny, [ring, lbl]).setDepth(4500);
         } else {
           gameState.clearedDungeons.add(this.cfg.id);
-          gameState.addItem(this.cfg.relicId, 1);
+          gameState.claimDungeonRelic(this.cfg.relicId);
           const relicDef = ITEMS[this.cfg.relicId];
           this.hud.showToast(`BOSS DEFEATED! Unlocked ${relicDef.name}!`);
           revealSequence.show({
             title: 'RELIC UNLOCKED!',
-            subtitle: `${relicDef.name} — ${this.cfg.title} Cleared!`,
+            subtitle: gameState.isGearOwned(this.cfg.relicId) ? `${relicDef.name} · ${this.cfg.title} cleared` : `Bag full · Collect ${relicDef.name} in Journal → Field kit.`,
             iconKey: relicDef.iconKey,
             accentColor: '#c07dff',
           });
@@ -3278,7 +3298,7 @@ export class DungeonScene extends Phaser.Scene {
 
     for (let i = this.enemies.length - 1; i >= 0; i--) {
       const e = this.enemies[i];
-      if (!e.active || e.isDead || (!this.wfcLayout && e === this.boss && !this.gateOpen)) continue;
+      if (!e.active || e.isDead || this.isBossProtected(e)) continue;
       if (Math.hypot(e.x - bx, e.y - by) <= radius) {
         const d = Math.hypot(e.x - bx, e.y - by) || 1;
         if (slowsMs > 0) e.applySlow(slowsMs);
@@ -3335,6 +3355,14 @@ export class DungeonScene extends Phaser.Scene {
   update(_time: number, dtMs: number): void {
     if (transitionManager.isActive) return;
     const dt = Math.min(dtMs, 50);
+    gameState.addPlayTime(dt);
+    this.recoveryElapsedMs += dt;
+    if (this.recoveryElapsedMs >= 1000) {
+      this.recoveryElapsedMs -= 1000;
+      const safe = this.player.invulnerableMs <= 0 && !this.player.isActionLocked && !this.enemies.some(e => e.active && !e.isDead && !this.isBossProtected(e)
+        && Math.hypot(e.x - this.player.x, e.y - this.player.y) < 100);
+      gameState.recoverVitals(safe);
+    }
     this.promoTimeline?.update(dt * (this.time.timeScale || 1));
 
     const lockpickActive = this.lockpickMinigame.isActive();
@@ -3435,7 +3463,7 @@ export class DungeonScene extends Phaser.Scene {
             let best: Enemy | null = null;
             let bestD = 135;
             for (const e of this.enemies) {
-              if (!e.active || e.isDead || (e === this.boss && !this.gateOpen)) continue;
+              if (!e.active || e.isDead || this.isBossProtected(e)) continue;
               const d = Math.hypot(e.x - this.player.x, e.y - this.player.y);
               if (d < bestD) {
                 bestD = d;
@@ -3452,7 +3480,7 @@ export class DungeonScene extends Phaser.Scene {
               spawnBurstParticles(this, target.x, target.y - 4, 0xffaa44, meta?.isSlam ? 9 : 5);
               const nx = (target.x - this.fox!.x) / (Math.hypot(target.x - this.fox!.x, target.y - this.fox!.y) || 1);
               const ny = (target.y - this.fox!.y) / (Math.hypot(target.x - this.fox!.x, target.y - this.fox!.y) || 1);
-              this.damageEnemy(target, dmg, nx, ny);
+              this.damageEnemy(target, dmg, nx, ny, meta?.isCrit ?? false);
               if (meta?.isCrit && gameState.hasSkill('fam_bm_t6')) {
                 gameState.hp = Math.min(gameState.getMaxHp(), gameState.hp + 3);
               }
@@ -3460,7 +3488,7 @@ export class DungeonScene extends Phaser.Scene {
                 for (const e of this.enemies) {
                   if (!e.active || e.isDead || e === target) continue;
                   if (Math.hypot(e.x - fx, e.y - fy) <= 48) {
-                    this.damageEnemy(e, Math.round(dmg * 0.7), nx, ny);
+                    this.damageEnemy(e, Math.round(dmg * 0.7), nx, ny, false);
                   }
                 }
               }
@@ -3488,6 +3516,8 @@ export class DungeonScene extends Phaser.Scene {
                 vx,
                 vy,
                 damage: meta.damage,
+                pierce: meta.pierce > 0,
+                familiarBolt: { canCrit: meta.canCrit, remainingHits: 1 + meta.pierce },
                 fromPlayer: true,
                 lifeMs: 1100,
                 kind: gameState.heroClass === 'Swashbuckler' ? 'arrow' : 'thunder',
@@ -3557,7 +3587,8 @@ export class DungeonScene extends Phaser.Scene {
     // Update Boss Bar if in Boss Room (only trigger boss music once per entry)
     const inBossRoom = this.wfcLayout
       ? this.currentRoomId === this.wfcLayout.bossRoomId
-      : this.player.x > 20 * TILE_PX;
+      : this.gateOpen && !!this.boss && (this.player.x > 20 * TILE_PX
+        || Math.hypot(this.player.x - this.boss.x, this.player.y - this.boss.y) <= 165);
     if (this.boss && !this.boss.isDead && inBossRoom) {
       if (!this.bossMusicActive) {
         this.bossMusicActive = true;
@@ -3584,8 +3615,7 @@ export class DungeonScene extends Phaser.Scene {
         this.enemies.splice(i, 1);
         continue;
       }
-      if (!this.wfcLayout && e === this.boss && !this.gateOpen) continue;
-      if (this.wfcLayout && e === this.boss && this.currentRoomId !== this.wfcLayout.bossRoomId) continue;
+      if (this.isBossProtected(e)) continue;
       const onScreenEnemy =
         e.x >= camView.x - 64 &&
         e.x <= camView.right + 64 &&
@@ -3713,7 +3743,18 @@ export class DungeonScene extends Phaser.Scene {
                 gameState.hp = Math.min(gameState.getMaxHp(), gameState.hp + 4);
                 gameState.emitVitals();
               }
-              this.damageEnemy(e, p.damage, p.vx / spd, p.vy / spd);
+              const bolt = p.familiarBolt;
+              if (bolt && gameState.heroClass === 'Swashbuckler' && gameState.hasSkill('fam_sw_t3')) {
+                if (e.spotterMarkMs > 0 && gameState.hasSkill('fam_sw_t8')) {
+                  gameState.energy = Math.min(gameState.getMaxEnergy(), gameState.energy + 3);
+                  gameState.emitVitals();
+                } else if (e.spotterMarkMs === 0) {
+                  spawnFloatingText(this, e.x, e.y - 20, 'Marked', '#9df4d9');
+                }
+                e.spotterMarkMs = 4000;
+              }
+              const familiarCrit = bolt ? bolt.canCrit && Math.random() < gameState.getCritChance() : undefined;
+              this.damageEnemy(e, p.damage, p.vx / spd, p.vy / spd, familiarCrit);
               if (kindStr === 'fire') {
                 const splashDmg = Math.max(1, Math.round(p.damage * 0.25));
                 for (const other of this.enemies) {
@@ -3721,7 +3762,7 @@ export class DungeonScene extends Phaser.Scene {
                     other !== e &&
                     other.active &&
                     !other.isDead &&
-                    (this.wfcLayout !== null || other !== this.boss || this.gateOpen) &&
+                    !this.isBossProtected(other) &&
                     Math.hypot(other.x - p.sprite.x, other.y - p.sprite.y) <= 38
                   ) {
                     const sdx = other.x - p.sprite.x;
@@ -3734,7 +3775,7 @@ export class DungeonScene extends Phaser.Scene {
               if (kindStr === 'void') {
                 this.cameraRig.addTrauma(0.18);
               }
-              if (!p.pierce) {
+              if (!p.pierce || (bolt && --bolt.remainingHits <= 0)) {
                 hit = true;
                 break;
               }

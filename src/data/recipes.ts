@@ -68,7 +68,6 @@ export interface RecipeDef {
 }
 
 const TILE_OR_CROP_BUILD_IDS = new Set([
-  'build_bridge',
   'build_road_stone',
   'build_fence',
   'build_fence_gate',
@@ -116,6 +115,8 @@ const VOID_ALTAR_SINKS: Record<string, Ingredient[]> = {
 };
 
 const UNSCALED_RECIPE_IDS = new Set([
+  'build_bridge',
+  'craft_armor_leather',
   'smelt_coal',
   'smelt_iron',
   'smelt_gold',
@@ -699,7 +700,7 @@ const BASE_RECIPES: RecipeDef[] = [
     id: 'craft_armor_leather',
     name: 'Forager Leather Vest',
     station: 'hand',
-    description: '+4 Armor, +20 Max HP, +15 Max Energy, +5% Speed.',
+    description: '+3 Armor, +15 Max HP, +10 Max Energy, +4% Speed.',
     ingredients: [
       { itemId: 'wood', count: 6 },
       { itemId: 'slime_gel', count: 4 },

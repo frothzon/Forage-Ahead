@@ -277,7 +277,7 @@ function main() {
       const underscoreIdx = raw.indexOf('_');
       if (underscoreIdx === -1) continue;
       let animName = raw.slice(underscoreIdx + 1);
-      if (animName.includes('projectile')) continue;
+      if (animName.includes('projectile') || info.width < frameWidth || info.height < frameHeight) continue;
       if (animName === 'attack_NOhitbox') animName = 'attack';
       if (animName === 'special_NOhitbox') animName = 'special';
       // Skip raw attack/special if NOhitbox exists
@@ -314,6 +314,16 @@ function main() {
     readPngDimensions,
   });
 
+  // Most sprites are under 2 KB. One transferable pack avoids thousands of tiny HTTP requests.
+  const packed = {};
+  for (const { path: assetPath } of Object.values(manifest.images)) {
+    if (packed[assetPath]) continue;
+    const png = fs.readFileSync(path.join(ROOT, 'public', assetPath));
+    packed[assetPath] = `data:image/png;base64,${png.toString('base64')}`;
+  }
+  const temporaryPack = path.join(OUT_DIR, 'field-art.tmp');
+  fs.writeFileSync(temporaryPack, JSON.stringify(packed));
+  fs.renameSync(temporaryPack, path.join(OUT_DIR, 'field-art.json'));
   fs.writeFileSync(MANIFEST_OUT, JSON.stringify(manifest, null, 2));
   console.log(
     `Extracted ${Object.keys(manifest.images).length} PNGs, ${Object.keys(manifest.heroes).length} heroes, ${Object.keys(manifest.monsters).length} monsters.`,

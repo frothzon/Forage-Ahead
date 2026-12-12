@@ -64,8 +64,7 @@ export function getPromoBootTarget(): { scene: 'TitleScene' | 'OverworldScene' |
   const { shotId } = getPromoConfig();
   if (!shotId) return null;
 
-  gameState.eraseAllSavedData();
-  gameState.reset('Gladiator');
+  gameState.startPreview('promo', 'Gladiator');
   gameState.coins = 50000;
   gameState.level = 18;
   gameState.skillPoints = 12;

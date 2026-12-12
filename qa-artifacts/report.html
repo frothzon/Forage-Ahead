@@ -1,0 +1,875 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Forage-Ahead QA Visual Review Gallery</title>
+  <style>
+    :root {
+      --bg: #0d1117;
+      --surface: #161b22;
+      --surface-2: #1f2630;
+      --border: #30363d;
+      --text: #e6edf3;
+      --muted: #8b949e;
+      --pass: #2ea043;
+      --pass-bg: rgba(46, 160, 67, 0.16);
+      --fail: #f85149;
+      --fail-bg: rgba(248, 81, 73, 0.16);
+      --accent: #58a6ff;
+      --gold: #d29922;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+    }
+    .container {
+      max-width: 1400px;
+      margin: 0 auto;
+      padding: 24px 20px 64px;
+    }
+    .header {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 20px 24px;
+      margin-bottom: 18px;
+    }
+    .header-top {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 16px;
+    }
+    .header h1 {
+      margin: 0;
+      font-size: 1.45rem;
+      letter-spacing: 0.2px;
+    }
+    .header-meta {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 14px;
+      color: var(--muted);
+      font-size: 0.875rem;
+      margin-top: 8px;
+    }
+    .header-meta code {
+      background: var(--surface-2);
+      padding: 2px 6px;
+      border-radius: 6px;
+      color: var(--accent);
+    }
+    .stats {
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .stat-box {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 8px 14px;
+      font-size: 0.9rem;
+      font-weight: 600;
+    }
+    .stat-pass { color: #3fb950; border-color: rgba(63, 185, 80, 0.4); }
+    .stat-fail { color: #ff7b72; border-color: rgba(248, 81, 73, 0.4); }
+    .global-errors {
+      margin-top: 16px;
+      background: var(--fail-bg);
+      border: 1px solid rgba(248, 81, 73, 0.45);
+      border-radius: 8px;
+      padding: 10px 14px;
+    }
+    .global-errors summary {
+      cursor: pointer;
+      font-weight: 600;
+      color: #ff7b72;
+    }
+    .global-errors pre, .card-errors pre {
+      margin: 10px 0 0;
+      white-space: pre-wrap;
+      word-break: break-word;
+      font-size: 0.82rem;
+      color: #ffdcd7;
+      background: rgba(0, 0, 0, 0.3);
+      padding: 10px;
+      border-radius: 6px;
+    }
+    .filter-bar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 20px;
+    }
+    .filter-btn {
+      background: var(--surface);
+      color: var(--muted);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 7px 15px;
+      font-size: 0.875rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .filter-btn:hover { color: var(--text); border-color: var(--accent); }
+    .filter-btn.active {
+      background: var(--accent);
+      color: #0d1117;
+      border-color: var(--accent);
+    }
+    .cards {
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+    }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 18px 20px;
+    }
+    .card-fail { border-color: rgba(248, 81, 73, 0.55); }
+    .card.hidden { display: none; }
+    .card-header {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 12px;
+    }
+    .card-title-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+    }
+    .card-title {
+      margin: 0;
+      font-size: 1.12rem;
+    }
+    .badge {
+      font-size: 0.75rem;
+      font-weight: 700;
+      padding: 3px 9px;
+      border-radius: 6px;
+      letter-spacing: 0.5px;
+    }
+    .badge-pass { background: var(--pass-bg); color: #3fb950; border: 1px solid rgba(63, 185, 80, 0.4); }
+    .badge-fail { background: var(--fail-bg); color: #ff7b72; border: 1px solid rgba(248, 81, 73, 0.4); }
+    .category-tag {
+      font-size: 0.75rem;
+      font-weight: 600;
+      padding: 3px 9px;
+      border-radius: 999px;
+      background: rgba(88, 166, 255, 0.14);
+      color: var(--accent);
+      border: 1px solid rgba(88, 166, 255, 0.3);
+    }
+    .card-meta {
+      display: flex;
+      gap: 12px;
+      color: var(--muted);
+      font-size: 0.85rem;
+    }
+    .telemetry-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 14px;
+    }
+    .pill {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 3px 9px;
+      font-size: 0.8rem;
+      color: var(--muted);
+    }
+    .pill b { color: var(--text); }
+    .pill-muted { opacity: 0.7; }
+    .media-grid {
+      display: grid;
+      grid-template-columns: minmax(280px, 1.1fr) minmax(280px, 1.3fr);
+      gap: 16px;
+      align-items: start;
+    }
+    @media (max-width: 900px) {
+      .media-grid { grid-template-columns: 1fr; }
+    }
+    .media-label, .detail-label {
+      font-size: 0.78rem;
+      text-transform: uppercase;
+      letter-spacing: 0.6px;
+      color: var(--muted);
+      margin-bottom: 6px;
+      font-weight: 600;
+    }
+    .media-video video {
+      width: 100%;
+      max-height: 360px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: #000;
+    }
+    .media-empty {
+      padding: 20px;
+      border: 1px dashed var(--border);
+      border-radius: 8px;
+      color: var(--muted);
+      font-size: 0.85rem;
+      text-align: center;
+    }
+    .thumbs-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+      gap: 10px;
+    }
+    .thumb-btn {
+      display: flex;
+      flex-direction: column;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 0;
+      overflow: hidden;
+      cursor: pointer;
+      text-align: left;
+      transition: transform 0.12s ease, border-color 0.12s ease;
+    }
+    .thumb-btn:hover {
+      transform: translateY(-2px);
+      border-color: var(--accent);
+    }
+    .thumb-btn img {
+      width: 100%;
+      aspect-ratio: 16 / 9;
+      object-fit: cover;
+      display: block;
+      background: #000;
+    }
+    .thumb-caption {
+      padding: 6px 8px;
+      font-size: 0.78rem;
+      color: var(--text);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .card-details {
+      margin-top: 14px;
+      padding-top: 12px;
+      border-top: 1px solid var(--border);
+    }
+    .assertion-list {
+      margin: 0;
+      padding-left: 0;
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      font-size: 0.86rem;
+    }
+    .check { color: #3fb950; font-weight: 700; margin-right: 6px; }
+    .muted-note { color: var(--muted); font-size: 0.85rem; margin: 0; }
+    .card-errors {
+      margin-top: 12px;
+      background: var(--fail-bg);
+      border: 1px solid rgba(248, 81, 73, 0.45);
+      border-radius: 8px;
+      padding: 10px 12px;
+    }
+    .error-title { color: #ff7b72; font-weight: 600; font-size: 0.85rem; }
+    .lightbox {
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.88);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      flex-direction: column;
+      padding: 24px;
+      z-index: 9999;
+    }
+    .lightbox.open { display: flex; }
+    .lightbox img {
+      max-width: 95vw;
+      max-height: 82vh;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      box-shadow: 0 20px 60px rgba(0, 0, 0, 0.75);
+    }
+    .lightbox-bar {
+      margin-top: 12px;
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      color: var(--text);
+      font-size: 0.92rem;
+    }
+    .lightbox-close {
+      background: var(--surface-2);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 6px 12px;
+      cursor: pointer;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <section class="header">
+      <div class="header-top">
+        <div>
+          <h1>Forage-Ahead — Playwright QA Visual Review</h1>
+          <div class="header-meta">
+            <span>Timestamp: <code>2026-12-12T09:15:39.012Z</code></span>
+            <span>Commit: <code>unknown</code></span>
+            <span>Duration: <code>84.14s</code></span>
+          </div>
+        </div>
+        <div class="stats">
+          <div class="stat-box">Total: 10</div>
+          <div class="stat-box stat-pass">Passed: 10</div>
+          <div class="stat-box stat-fail">Failed: 0</div>
+        </div>
+      </div>
+      
+    </section>
+
+    <nav class="filter-bar" aria-label="Filter scenarios">
+      <button type="button" class="filter-btn active" data-filter="All">All</button>
+      <button type="button" class="filter-btn" data-filter="Failed">Failed</button>
+      <button type="button" class="filter-btn" data-filter="Overworld">Overworld</button>
+      <button type="button" class="filter-btn" data-filter="Dungeons">Dungeons</button>
+      <button type="button" class="filter-btn" data-filter="UI">UI</button>
+      <button type="button" class="filter-btn" data-filter="Mobile">Mobile</button>
+    </nav>
+
+    <main class="cards">
+      <article class="card card-pass" data-status="pass" data-category="Overworld">
+    <header class="card-header">
+      <div class="card-title-row">
+        <span class="badge badge-pass">PASS</span>
+        <span class="category-tag">Overworld</span>
+        <h2 class="card-title">Title boot, hero class cycling, and tutorial entry</h2>
+      </div>
+      <div class="card-meta">
+        <span class="test-id">boot_title_to_tutorial</span>
+        <span class="duration">5.03s</span>
+      </div>
+    </header>
+
+    <div class="telemetry-row">
+      <span class="pill">scene: <b>TutorialDungeonScene</b></span>
+<span class="pill">hero: <b>Beastmaster</b></span>
+<span class="pill">lv: <b>1</b></span>
+<span class="pill">hp: <b>60/60</b></span>
+<span class="pill">coins: <b>25</b></span>
+    </div>
+
+    <div class="media-grid">
+      <div class="media-video media-empty">No video recorded</div>
+      <div class="media-shots">
+        <div class="media-label">Keyframes (2)</div>
+        <div class="thumbs-grid">
+          <button type="button" class="thumb-btn" data-lightbox-src="screenshots/boot_title_to_tutorial__01_title_screen.png" data-lightbox-caption="Title boot, hero class cycling, and tutorial entry — 01_title_screen">
+              <img src="screenshots/boot_title_to_tutorial__01_title_screen.png" alt="01_title_screen" loading="lazy" />
+              <span class="thumb-caption">01_title_screen</span>
+            </button>
+<button type="button" class="thumb-btn" data-lightbox-src="screenshots/boot_title_to_tutorial__01_tutorial_start.png" data-lightbox-caption="Title boot, hero class cycling, and tutorial entry — 01_tutorial_start">
+              <img src="screenshots/boot_title_to_tutorial__01_tutorial_start.png" alt="01_tutorial_start" loading="lazy" />
+              <span class="thumb-caption">01_tutorial_start</span>
+            </button>
+        </div>
+      </div>
+    </div>
+
+    <div class="card-details">
+      <div class="detail-label">Assertions</div>
+      <ul class="assertion-list"><li><span class="check">&#10003;</span> Canvas size 1280x720 &gt; 200x200</li><li><span class="check">&#10003;</span> Selected hero class Beastmaster</li><li><span class="check">&#10003;</span> Selected hero class Gladiator</li><li><span class="check">&#10003;</span> Selected hero class Sorcerer</li><li><span class="check">&#10003;</span> Selected hero class Swashbuckler</li><li><span class="check">&#10003;</span> Selected hero class Beastmaster</li><li><span class="check">&#10003;</span> Triggered start_tutorial from TitleScene</li><li><span class="check">&#10003;</span> Scene transitioned to TutorialDungeonScene</li><li><span class="check">&#10003;</span> tutorialCompleted is false (got false)</li><li><span class="check">&#10003;</span> Hotbar contains berries (slot 5 = berries)</li><li><span class="check">&#10003;</span> Tutorial hotbar: [&quot;&quot;,&quot;&quot;,&quot;&quot;,&quot;&quot;,&quot;berries&quot;,&quot;&quot;,&quot;&quot;,&quot;&quot;,&quot;&quot;]</li></ul>
+      
+    </div>
+  </article>
+<article class="card card-pass" data-status="pass" data-category="Overworld">
+    <header class="card-header">
+      <div class="card-title-row">
+        <span class="badge badge-pass">PASS</span>
+        <span class="category-tag">Overworld</span>
+        <h2 class="card-title">Overworld harvesting, loot pickup, and Beastmaster familiar combat</h2>
+      </div>
+      <div class="card-meta">
+        <span class="test-id">harvest_and_familiar</span>
+        <span class="duration">8.13s</span>
+      </div>
+    </header>
+
+    <div class="telemetry-row">
+      <span class="pill">scene: <b>OverworldScene</b></span>
+<span class="pill">hero: <b>Beastmaster</b></span>
+<span class="pill">lv: <b>6</b></span>
+<span class="pill">hp: <b>165/165</b></span>
+<span class="pill">coins: <b>2500</b></span>
+    </div>
+
+    <div class="media-grid">
+      <div class="media-video media-empty">No video recorded</div>
+      <div class="media-shots">
+        <div class="media-label">Keyframes (2)</div>
+        <div class="thumbs-grid">
+          <button type="button" class="thumb-btn" data-lightbox-src="screenshots/harvest_and_familiar__02_harvest_combo.png" data-lightbox-caption="Overworld harvesting, loot pickup, and Beastmaster familiar combat — 02_harvest_combo">
+              <img src="screenshots/harvest_and_familiar__02_harvest_combo.png" alt="02_harvest_combo" loading="lazy" />
+              <span class="thumb-caption">02_harvest_combo</span>
+            </button>
+<button type="button" class="thumb-btn" data-lightbox-src="screenshots/harvest_and_familiar__02_familiar_combat.png" data-lightbox-caption="Overworld harvesting, loot pickup, and Beastmaster familiar combat — 02_familiar_combat">
+              <img src="screenshots/harvest_and_familiar__02_familiar_combat.png" alt="02_familiar_combat" loading="lazy" />
+              <span class="thumb-caption">02_familiar_combat</span>
+            </button>
+        </div>
+      </div>
+    </div>
+
+    <div class="card-details">
+      <div class="detail-label">Assertions</div>
+      <ul class="assertion-list"><li><span class="check">&#10003;</span> Initial inventory: wood=70, stone=65, coins=2500</li><li><span class="check">&#10003;</span> Placed a rock in pickaxe range</li><li><span class="check">&#10003;</span> Destroyed a resource node with the selected tool</li><li><span class="check">&#10003;</span> Spawned slime enemy</li><li><span class="check">&#10003;</span> Scene is OverworldScene (got OverworldScene)</li><li><span class="check">&#10003;</span> Hero class is Beastmaster (got Beastmaster)</li><li><span class="check">&#10003;</span> Picked up drops (wood 70 to 70, stone 65 to 68, coins 2500 to 2500)</li></ul>
+      
+    </div>
+  </article>
+<article class="card card-pass" data-status="pass" data-category="Overworld">
+    <header class="card-header">
+      <div class="card-title-row">
+        <span class="badge badge-pass">PASS</span>
+        <span class="category-tag">Overworld</span>
+        <h2 class="card-title">Crop tilling/watering, forge building, crafting queue, and bomb blast</h2>
+      </div>
+      <div class="card-meta">
+        <span class="test-id">build_craft_and_crops</span>
+        <span class="duration">6.23s</span>
+      </div>
+    </header>
+
+    <div class="telemetry-row">
+      <span class="pill">scene: <b>OverworldScene</b></span>
+<span class="pill">hero: <b>Beastmaster</b></span>
+<span class="pill">lv: <b>6</b></span>
+<span class="pill">hp: <b>172/172</b></span>
+<span class="pill">coins: <b>2500</b></span>
+    </div>
+
+    <div class="media-grid">
+      <div class="media-video media-empty">No video recorded</div>
+      <div class="media-shots">
+        <div class="media-label">Keyframes (2)</div>
+        <div class="thumbs-grid">
+          <button type="button" class="thumb-btn" data-lightbox-src="screenshots/build_craft_and_crops__02_farm_and_forge.png" data-lightbox-caption="Crop tilling/watering, forge building, crafting queue, and bomb blast — 02_farm_and_forge">
+              <img src="screenshots/build_craft_and_crops__02_farm_and_forge.png" alt="02_farm_and_forge" loading="lazy" />
+              <span class="thumb-caption">02_farm_and_forge</span>
+            </button>
+<button type="button" class="thumb-btn" data-lightbox-src="screenshots/build_craft_and_crops__02_craft_queue.png" data-lightbox-caption="Crop tilling/watering, forge building, crafting queue, and bomb blast — 02_craft_queue">
+              <img src="screenshots/build_craft_and_crops__02_craft_queue.png" alt="02_craft_queue" loading="lazy" />
+              <span class="thumb-caption">02_craft_queue</span>
+            </button>
+        </div>
+      </div>
+    </div>
+
+    <div class="card-details">
+      <div class="detail-label">Assertions</div>
+      <ul class="assertion-list"><li><span class="check">&#10003;</span> Tilled, planted, and watered carrot crop</li><li><span class="check">&#10003;</span> Tilled, planted, and watered starfruit crop</li><li><span class="check">&#10003;</span> Spawned furnace</li><li><span class="check">&#10003;</span> Spawned anvil</li><li><span class="check">&#10003;</span> Enqueued iron_ingot craft</li><li><span class="check">&#10003;</span> Spawned iron_vein node</li><li><span class="check">&#10003;</span> Placed bomb near iron_vein</li><li><span class="check">&#10003;</span> Scene is OverworldScene (got OverworldScene)</li></ul>
+      
+    </div>
+  </article>
+<article class="card card-pass" data-status="pass" data-category="Overworld">
+    <header class="card-header">
+      <div class="card-title-row">
+        <span class="badge badge-pass">PASS</span>
+        <span class="category-tag">Overworld</span>
+        <h2 class="card-title">Biome teleportation, weather particles, and day/night lighting matrix</h2>
+      </div>
+      <div class="card-meta">
+        <span class="test-id">biome_weather_matrix</span>
+        <span class="duration">8.86s</span>
+      </div>
+    </header>
+
+    <div class="telemetry-row">
+      <span class="pill">scene: <b>OverworldScene</b></span>
+<span class="pill">hero: <b>Beastmaster</b></span>
+<span class="pill">lv: <b>6</b></span>
+<span class="pill">hp: <b>144/165</b></span>
+<span class="pill">coins: <b>2500</b></span>
+    </div>
+
+    <div class="media-grid">
+      <div class="media-video media-empty">No video recorded</div>
+      <div class="media-shots">
+        <div class="media-label">Keyframes (4)</div>
+        <div class="thumbs-grid">
+          <button type="button" class="thumb-btn" data-lightbox-src="screenshots/biome_weather_matrix__03_grassland_noon.png" data-lightbox-caption="Biome teleportation, weather particles, and day/night lighting matrix — 03_grassland_noon">
+              <img src="screenshots/biome_weather_matrix__03_grassland_noon.png" alt="03_grassland_noon" loading="lazy" />
+              <span class="thumb-caption">03_grassland_noon</span>
+            </button>
+<button type="button" class="thumb-btn" data-lightbox-src="screenshots/biome_weather_matrix__03_desert_sandstorm.png" data-lightbox-caption="Biome teleportation, weather particles, and day/night lighting matrix — 03_desert_sandstorm">
+              <img src="screenshots/biome_weather_matrix__03_desert_sandstorm.png" alt="03_desert_sandstorm" loading="lazy" />
+              <span class="thumb-caption">03_desert_sandstorm</span>
+            </button>
+<button type="button" class="thumb-btn" data-lightbox-src="screenshots/biome_weather_matrix__03_frost_night.png" data-lightbox-caption="Biome teleportation, weather particles, and day/night lighting matrix — 03_frost_night">
+              <img src="screenshots/biome_weather_matrix__03_frost_night.png" alt="03_frost_night" loading="lazy" />
+              <span class="thumb-caption">03_frost_night</span>
+            </button>
+<button type="button" class="thumb-btn" data-lightbox-src="screenshots/biome_weather_matrix__03_infernal_dusk.png" data-lightbox-caption="Biome teleportation, weather particles, and day/night lighting matrix — 03_infernal_dusk">
+              <img src="screenshots/biome_weather_matrix__03_infernal_dusk.png" alt="03_infernal_dusk" loading="lazy" />
+              <span class="thumb-caption">03_infernal_dusk</span>
+            </button>
+        </div>
+      </div>
+    </div>
+
+    <div class="card-details">
+      <div class="detail-label">Assertions</div>
+      <ul class="assertion-list"><li><span class="check">&#10003;</span> Teleported to Grassland (2, 2)</li><li><span class="check">&#10003;</span> Set environment 0.35 sunny</li><li><span class="check">&#10003;</span> Teleported to Desert (3, 3)</li><li><span class="check">&#10003;</span> Set environment 0.68 sandstorm</li><li><span class="check">&#10003;</span> Teleported to Frostlands (2, 0)</li><li><span class="check">&#10003;</span> Set environment 0.88 snow</li><li><span class="check">&#10003;</span> Spawned Frostlands bonfire</li><li><span class="check">&#10003;</span> Teleported to Infernal Volcano (4, 0)</li><li><span class="check">&#10003;</span> Set environment 0.68 cloudy</li><li><span class="check">&#10003;</span> Spawned Volcano bonfire</li><li><span class="check">&#10003;</span> Scene is OverworldScene (got OverworldScene)</li><li><span class="check">&#10003;</span> Weather updated to cloudy (got cloudy)</li><li><span class="check">&#10003;</span> timeOfDay updated near 0.68 (got 0.68)</li></ul>
+      
+    </div>
+  </article>
+<article class="card card-pass" data-status="pass" data-category="Overworld">
+    <header class="card-header">
+      <div class="card-title-row">
+        <span class="badge badge-pass">PASS</span>
+        <span class="category-tag">Overworld</span>
+        <h2 class="card-title">House tileset test scene and HouseScene bed rest</h2>
+      </div>
+      <div class="card-meta">
+        <span class="test-id">house_interior_and_test</span>
+        <span class="duration">5.20s</span>
+      </div>
+    </header>
+
+    <div class="telemetry-row">
+      <span class="pill">scene: <b>HouseScene</b></span>
+<span class="pill">hero: <b>Beastmaster</b></span>
+<span class="pill">lv: <b>1</b></span>
+<span class="pill">hp: <b>60/60</b></span>
+<span class="pill">coins: <b>25</b></span>
+    </div>
+
+    <div class="media-grid">
+      <div class="media-video media-empty">No video recorded</div>
+      <div class="media-shots">
+        <div class="media-label">Keyframes (2)</div>
+        <div class="thumbs-grid">
+          <button type="button" class="thumb-btn" data-lightbox-src="screenshots/house_interior_and_test__03_house_tileset_sheet.png" data-lightbox-caption="House tileset test scene and HouseScene bed rest — 03_house_tileset_sheet">
+              <img src="screenshots/house_interior_and_test__03_house_tileset_sheet.png" alt="03_house_tileset_sheet" loading="lazy" />
+              <span class="thumb-caption">03_house_tileset_sheet</span>
+            </button>
+<button type="button" class="thumb-btn" data-lightbox-src="screenshots/house_interior_and_test__03_house_interior.png" data-lightbox-caption="House tileset test scene and HouseScene bed rest — 03_house_interior">
+              <img src="screenshots/house_interior_and_test__03_house_interior.png" alt="03_house_interior" loading="lazy" />
+              <span class="thumb-caption">03_house_interior</span>
+            </button>
+        </div>
+      </div>
+    </div>
+
+    <div class="card-details">
+      <div class="detail-label">Assertions</div>
+      <ul class="assertion-list"><li><span class="check">&#10003;</span> Scene is HouseScene (got HouseScene)</li><li><span class="check">&#10003;</span> Rested at bed in HouseScene</li><li><span class="check">&#10003;</span> Restored full HP (60/60) and Energy (60/60)</li></ul>
+      
+    </div>
+  </article>
+<article class="card card-pass" data-status="pass" data-category="Dungeons">
+    <header class="card-header">
+      <div class="card-title-row">
+        <span class="badge badge-pass">PASS</span>
+        <span class="category-tag">Dungeons</span>
+        <h2 class="card-title">WFC dungeon combat, chest loot, and Void Dragon boss fight</h2>
+      </div>
+      <div class="card-meta">
+        <span class="test-id">dungeon_room_and_boss</span>
+        <span class="duration">11.94s</span>
+      </div>
+    </header>
+
+    <div class="telemetry-row">
+      <span class="pill">scene: <b>DungeonScene</b></span>
+<span class="pill">hero: <b>Beastmaster</b></span>
+<span class="pill">lv: <b>60</b></span>
+<span class="pill">hp: <b>1900/1900</b></span>
+<span class="pill">coins: <b>50000</b></span>
+    </div>
+
+    <div class="media-grid">
+      <div class="media-video media-empty">No video recorded</div>
+      <div class="media-shots">
+        <div class="media-label">Keyframes (3)</div>
+        <div class="thumbs-grid">
+          <button type="button" class="thumb-btn" data-lightbox-src="screenshots/dungeon_room_and_boss__04_dungeon_wfc_room.png" data-lightbox-caption="WFC dungeon combat, chest loot, and Void Dragon boss fight — 04_dungeon_wfc_room">
+              <img src="screenshots/dungeon_room_and_boss__04_dungeon_wfc_room.png" alt="04_dungeon_wfc_room" loading="lazy" />
+              <span class="thumb-caption">04_dungeon_wfc_room</span>
+            </button>
+<button type="button" class="thumb-btn" data-lightbox-src="screenshots/dungeon_room_and_boss__04_void_dragon_fight.png" data-lightbox-caption="WFC dungeon combat, chest loot, and Void Dragon boss fight — 04_void_dragon_fight">
+              <img src="screenshots/dungeon_room_and_boss__04_void_dragon_fight.png" alt="04_void_dragon_fight" loading="lazy" />
+              <span class="thumb-caption">04_void_dragon_fight</span>
+            </button>
+<button type="button" class="thumb-btn" data-lightbox-src="screenshots/dungeon_room_and_boss__04_campaign_victory.png" data-lightbox-caption="WFC dungeon combat, chest loot, and Void Dragon boss fight — 04_campaign_victory">
+              <img src="screenshots/dungeon_room_and_boss__04_campaign_victory.png" alt="04_campaign_victory" loading="lazy" />
+              <span class="thumb-caption">04_campaign_victory</span>
+            </button>
+        </div>
+      </div>
+    </div>
+
+    <div class="card-details">
+      <div class="detail-label">Assertions</div>
+      <ul class="assertion-list"><li><span class="check">&#10003;</span> Scene is DungeonScene (got DungeonScene)</li><li><span class="check">&#10003;</span> Boss scene is DungeonScene (got DungeonScene)</li><li><span class="check">&#10003;</span> Fired relic rod thunder_rod at Void Dragon</li><li><span class="check">&#10003;</span> Fired relic rod fire_rod at Void Dragon</li><li><span class="check">&#10003;</span> Fired relic rod ice_rod at Void Dragon</li><li><span class="check">&#10003;</span> Defeated Vaelkor with the endgame loadout and saved the floor-20 victory</li></ul>
+      
+    </div>
+  </article>
+<article class="card card-pass" data-status="pass" data-category="UI">
+    <header class="card-header">
+      <div class="card-title-row">
+        <span class="badge badge-pass">PASS</span>
+        <span class="category-tag">UI</span>
+        <h2 class="card-title">HUD modals (Inventory, Craft, Skills, World Map) &amp; Fishing Minigame</h2>
+      </div>
+      <div class="card-meta">
+        <span class="test-id">hud_modals_and_fishing</span>
+        <span class="duration">9.03s</span>
+      </div>
+    </header>
+
+    <div class="telemetry-row">
+      <span class="pill">scene: <b>OverworldScene</b></span>
+<span class="pill">hero: <b>Beastmaster</b></span>
+<span class="pill">lv: <b>6</b></span>
+<span class="pill">hp: <b>165/165</b></span>
+<span class="pill">coins: <b>4955</b></span>
+    </div>
+
+    <div class="media-grid">
+      <div class="media-video media-empty">No video recorded</div>
+      <div class="media-shots">
+        <div class="media-label">Keyframes (3)</div>
+        <div class="thumbs-grid">
+          <button type="button" class="thumb-btn" data-lightbox-src="screenshots/hud_modals_and_fishing__05_modal_skills.png" data-lightbox-caption="HUD modals (Inventory, Craft, Skills, World Map) &amp; Fishing Minigame — 05_modal_skills">
+              <img src="screenshots/hud_modals_and_fishing__05_modal_skills.png" alt="05_modal_skills" loading="lazy" />
+              <span class="thumb-caption">05_modal_skills</span>
+            </button>
+<button type="button" class="thumb-btn" data-lightbox-src="screenshots/hud_modals_and_fishing__05_modal_world_map.png" data-lightbox-caption="HUD modals (Inventory, Craft, Skills, World Map) &amp; Fishing Minigame — 05_modal_world_map">
+              <img src="screenshots/hud_modals_and_fishing__05_modal_world_map.png" alt="05_modal_world_map" loading="lazy" />
+              <span class="thumb-caption">05_modal_world_map</span>
+            </button>
+<button type="button" class="thumb-btn" data-lightbox-src="screenshots/hud_modals_and_fishing__05_fishing_minigame.png" data-lightbox-caption="HUD modals (Inventory, Craft, Skills, World Map) &amp; Fishing Minigame — 05_fishing_minigame">
+              <img src="screenshots/hud_modals_and_fishing__05_fishing_minigame.png" alt="05_fishing_minigame" loading="lazy" />
+              <span class="thumb-caption">05_fishing_minigame</span>
+            </button>
+        </div>
+      </div>
+    </div>
+
+    <div class="card-details">
+      <div class="detail-label">Assertions</div>
+      <ul class="assertion-list"><li><span class="check">&#10003;</span> Expected activeModal === &#39;inventory&#39;, got &#39;inventory&#39;</li><li><span class="check">&#10003;</span> Expected inventory modal closed via Escape, got &#39;none&#39;</li><li><span class="check">&#10003;</span> Expected activeModal === &#39;craft&#39;, got &#39;craft&#39;</li><li><span class="check">&#10003;</span> Expected craft modal closed, got &#39;none&#39;</li><li><span class="check">&#10003;</span> Expected activeModal === &#39;skills&#39;, got &#39;skills&#39;</li><li><span class="check">&#10003;</span> Unlocked first available skill via triggerAction</li><li><span class="check">&#10003;</span> Expected skills modal closed, got &#39;none&#39;</li><li><span class="check">&#10003;</span> Expected activeModal === &#39;map&#39;, got &#39;map&#39;</li><li><span class="check">&#10003;</span> Purchased adjacent island via triggerAction</li><li><span class="check">&#10003;</span> Owned islands increased after purchase (1 -&gt; 2)</li><li><span class="check">&#10003;</span> Started fishing minigame via triggerAction</li><li><span class="check">&#10003;</span> #fish-bar is visible in fishing minigame overlay</li></ul>
+      
+    </div>
+  </article>
+<article class="card card-pass" data-status="pass" data-category="Mobile">
+    <header class="card-header">
+      <div class="card-title-row">
+        <span class="badge badge-pass">PASS</span>
+        <span class="category-tag">Mobile</span>
+        <h2 class="card-title">Mobile touch viewport (landscape &amp; portrait) and HUD bounds</h2>
+      </div>
+      <div class="card-meta">
+        <span class="test-id">android_touch_controls</span>
+        <span class="duration">4.81s</span>
+      </div>
+    </header>
+
+    <div class="telemetry-row">
+      <span class="pill">scene: <b>OverworldScene</b></span>
+<span class="pill">hero: <b>Beastmaster</b></span>
+<span class="pill">lv: <b>1</b></span>
+<span class="pill">hp: <b>60/60</b></span>
+<span class="pill">coins: <b>25</b></span>
+    </div>
+
+    <div class="media-grid">
+      <div class="media-video media-empty">No video recorded</div>
+      <div class="media-shots">
+        <div class="media-label">Keyframes (2)</div>
+        <div class="thumbs-grid">
+          <button type="button" class="thumb-btn" data-lightbox-src="screenshots/android_touch_controls__06_mobile_landscape.png" data-lightbox-caption="Mobile touch viewport (landscape &amp; portrait) and HUD bounds — 06_mobile_landscape">
+              <img src="screenshots/android_touch_controls__06_mobile_landscape.png" alt="06_mobile_landscape" loading="lazy" />
+              <span class="thumb-caption">06_mobile_landscape</span>
+            </button>
+<button type="button" class="thumb-btn" data-lightbox-src="screenshots/android_touch_controls__06_mobile_portrait.png" data-lightbox-caption="Mobile touch viewport (landscape &amp; portrait) and HUD bounds — 06_mobile_portrait">
+              <img src="screenshots/android_touch_controls__06_mobile_portrait.png" alt="06_mobile_portrait" loading="lazy" />
+              <span class="thumb-caption">06_mobile_portrait</span>
+            </button>
+        </div>
+      </div>
+    </div>
+
+    <div class="card-details">
+      <div class="detail-label">Assertions</div>
+      <ul class="assertion-list"><li><span class="check">&#10003;</span> #hud-root is present and visible</li><li><span class="check">&#10003;</span> Landscape canvas fills viewport cleanly (844x390)</li><li><span class="check">&#10003;</span> #hud-touch-controls is rendered and visible</li><li><span class="check">&#10003;</span> Mobile touch joystick (#hud-touch-joy) is visible</li><li><span class="check">&#10003;</span> Mobile action &amp; dash buttons are visible</li><li><span class="check">&#10003;</span> All visible HUD interactive controls fit within landscape viewport bounds</li><li><span class="check">&#10003;</span> Mobile inventory modal opened (inventory)</li><li><span class="check">&#10003;</span> Mobile inventory modal closed (none)</li><li><span class="check">&#10003;</span> Portrait canvas resized (390x844)</li></ul>
+      
+    </div>
+  </article>
+<article class="card card-pass" data-status="pass" data-category="Expeditions">
+    <header class="card-header">
+      <div class="card-title-row">
+        <span class="badge badge-pass">PASS</span>
+        <span class="category-tag">Expeditions</span>
+        <h2 class="card-title">Accept a commission, craft the order, collect a seal, upgrade and chart a route</h2>
+      </div>
+      <div class="card-meta">
+        <span class="test-id">field_expedition</span>
+        <span class="duration">9.42s</span>
+      </div>
+    </header>
+
+    <div class="telemetry-row">
+      <span class="pill">scene: <b>OverworldScene</b></span>
+<span class="pill">hero: <b>Beastmaster</b></span>
+<span class="pill">lv: <b>6</b></span>
+<span class="pill">hp: <b>172/172</b></span>
+<span class="pill">coins: <b>2544</b></span>
+    </div>
+
+    <div class="media-grid">
+      <div class="media-video media-empty">No video recorded</div>
+      <div class="media-shots">
+        <div class="media-label">Keyframes (3)</div>
+        <div class="thumbs-grid">
+          <button type="button" class="thumb-btn" data-lightbox-src="screenshots/field_expedition__contract_board.png" data-lightbox-caption="Accept a commission, craft the order, collect a seal, upgrade and chart a route — contract_board">
+              <img src="screenshots/field_expedition__contract_board.png" alt="contract_board" loading="lazy" />
+              <span class="thumb-caption">contract_board</span>
+            </button>
+<button type="button" class="thumb-btn" data-lightbox-src="screenshots/field_expedition__island_atlas.png" data-lightbox-caption="Accept a commission, craft the order, collect a seal, upgrade and chart a route — island_atlas">
+              <img src="screenshots/field_expedition__island_atlas.png" alt="island_atlas" loading="lazy" />
+              <span class="thumb-caption">island_atlas</span>
+            </button>
+<button type="button" class="thumb-btn" data-lightbox-src="screenshots/field_expedition__portrait_atlas.png" data-lightbox-caption="Accept a commission, craft the order, collect a seal, upgrade and chart a route — portrait_atlas">
+              <img src="screenshots/field_expedition__portrait_atlas.png" alt="portrait_atlas" loading="lazy" />
+              <span class="thumb-caption">portrait_atlas</span>
+            </button>
+        </div>
+      </div>
+    </div>
+
+    <div class="card-details">
+      <div class="detail-label">Assertions</div>
+      <ul class="assertion-list"><li><span class="check">&#10003;</span> Crafted corn seeds reached the bag</li><li><span class="check">&#10003;</span> Completed crafts paid out a commission</li><li><span class="check">&#10003;</span> One seal increased maximum energy by eight</li><li><span class="check">&#10003;</span> File stores the payout and kit purchase together</li><li><span class="check">&#10003;</span> Map pin is saved</li><li><span class="check">&#10003;</span> Map actions are available in portrait</li><li><span class="check">&#10003;</span> Portrait menu switches from the atlas to the journal</li></ul>
+      
+    </div>
+  </article>
+<article class="card card-pass" data-status="pass" data-category="Save files">
+    <header class="card-header">
+      <div class="card-title-row">
+        <span class="badge badge-pass">PASS</span>
+        <span class="category-tag">Save files</span>
+        <h2 class="card-title">Start an ordinary adventure, accept work, save and resume through the title</h2>
+      </div>
+      <div class="card-meta">
+        <span class="test-id">ordinary_adventure_file</span>
+        <span class="duration">15.37s</span>
+      </div>
+    </header>
+
+    <div class="telemetry-row">
+      <span class="pill pill-muted">no telemetry</span>
+    </div>
+
+    <div class="media-grid">
+      <div class="media-video media-empty">No video recorded</div>
+      <div class="media-shots">
+        <div class="media-label">Keyframes (1)</div>
+        <div class="thumbs-grid">
+          <button type="button" class="thumb-btn" data-lightbox-src="screenshots/ordinary_adventure_file__resumed_contract.png" data-lightbox-caption="Start an ordinary adventure, accept work, save and resume through the title — resumed_contract">
+              <img src="screenshots/ordinary_adventure_file__resumed_contract.png" alt="resumed_contract" loading="lazy" />
+              <span class="thumb-caption">resumed_contract</span>
+            </button>
+        </div>
+      </div>
+    </div>
+
+    <div class="card-details">
+      <div class="detail-label">Assertions</div>
+      <ul class="assertion-list"><li><span class="check">&#10003;</span> Normal file saved tutorial completion and accepted work</li><li><span class="check">&#10003;</span> Continuing the file restores the contract in the overworld</li></ul>
+      
+    </div>
+  </article>
+    </main>
+  </div>
+
+  <div class="lightbox" id="lightbox" role="dialog" aria-modal="true">
+    <img id="lightbox-img" src="" alt="" />
+    <div class="lightbox-bar">
+      <span id="lightbox-caption"></span>
+      <button type="button" class="lightbox-close" id="lightbox-close">Close (Esc)</button>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      const buttons = document.querySelectorAll('.filter-btn');
+      const cards = document.querySelectorAll('.card');
+
+      buttons.forEach((btn) => {
+        btn.addEventListener('click', () => {
+          buttons.forEach((b) => b.classList.remove('active'));
+          btn.classList.add('active');
+          const filter = btn.dataset.filter;
+          cards.forEach((card) => {
+            if (filter === 'All') {
+              card.classList.remove('hidden');
+            } else if (filter === 'Failed') {
+              card.classList.toggle('hidden', card.dataset.status !== 'fail');
+            } else {
+              const cat = (card.dataset.category || '').toLowerCase();
+              card.classList.toggle('hidden', cat !== filter.toLowerCase());
+            }
+          });
+        });
+      });
+
+      const lightbox = document.getElementById('lightbox');
+      const lbImg = document.getElementById('lightbox-img');
+      const lbCap = document.getElementById('lightbox-caption');
+      const lbClose = document.getElementById('lightbox-close');
+
+      document.querySelectorAll('.thumb-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          lbImg.src = btn.dataset.lightboxSrc;
+          lbCap.textContent = btn.dataset.lightboxCaption || '';
+          lightbox.classList.add('open');
+        });
+      });
+
+      function closeLightbox() {
+        lightbox.classList.remove('open');
+        lbImg.src = '';
+      }
+
+      lbClose.addEventListener('click', closeLightbox);
+      lightbox.addEventListener('click', (e) => {
+        if (e.target === lightbox) closeLightbox();
+      });
+      document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape' && lightbox.classList.contains('open')) {
+          closeLightbox();
+        }
+      });
+    })();
+  </script>
+</body>
+</html>

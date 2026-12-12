@@ -11,7 +11,7 @@ import { SFX } from '../core/SoundFX';
 import { startSceneAndWaitCreate, transitionManager } from '../core/TransitionManager';
 import { dialogueBox } from '../ui/DialogueBox';
 import { revealSequence } from '../ui/RevealSequence';
-import { addSproutNineSlice, createSproutButton } from '../ui/PhaserNineSlice';
+import { addSproutNineSlice, createSproutButton, type SproutPanel } from '../ui/PhaserNineSlice';
 import {
   bindSettingsPanelEvents,
   ensureSettingsPanelStyles,
@@ -146,6 +146,7 @@ export class TitleScene extends Phaser.Scene {
   private shards: Shard[] = [];
   private dustPuffs: DustPuff[] = [];
   private groundY = 0;
+  private classSelectSlot: SaveSlotIndex | null = null;
   private copySourceSlot: SaveSlotIndex | null = null;
   private splashSkipped = false;
   private settingsOpen = false;
@@ -214,12 +215,14 @@ export class TitleScene extends Phaser.Scene {
       this.diorama?.resize(w, h);
       this.levelBgScrim?.setPosition(w / 2, h / 2).setSize(w, h);
       if (this.splashSkipped) {
-        this.showFileSelectMenu('instant');
+        if (this.classSelectSlot !== null) this.showClassSelectMenu(this.classSelectSlot);
+        else this.showFileSelectMenu('instant');
       }
     };
     this.scale.on('resize', onResize);
     this.events.once('shutdown', () => {
       this.closeTitleSettingsModal();
+      this.game?.canvas?.removeAttribute('aria-label');
       this.scale.off('resize', onResize);
       this.diorama?.destroy();
       this.diorama = undefined;
@@ -1156,6 +1159,8 @@ export class TitleScene extends Phaser.Scene {
   }
 
   private showFileSelectMenu(entrance: 'instant' | 'fade' | 'drop' = 'fade'): void {
+    this.classSelectSlot = null;
+    this.game?.canvas?.setAttribute('aria-label', 'Choose an adventure file');
     if (!this.menuContainer) return;
     this.tweens.killTweensOf(this.menuContainer);
     this.menuContainer.removeAll(true);
@@ -1163,11 +1168,17 @@ export class TitleScene extends Phaser.Scene {
     const { width, height } = this.scale;
     const compact = width < 920 || height < 500;
 
-    // Header banner
+    const wide = width >= 820 && height >= 420;
+    const titleX = wide ? Math.round(width * 0.24) : width / 2;
+    const cardsX = wide ? Math.round(width * 0.70) : width / 2;
+    const titleY = wide ? height * 0.45 : compact ? 43 : 48;
+
+    // Leave the island diorama visible between the wordmark and the save files.
     const title = this.add
-      .text(width / 2, compact ? 22 : 42, 'FORAGE AHEAD', {
+      .text(titleX, titleY, wide ? 'FORAGE\nAHEAD' : 'FORAGE AHEAD', {
+        align: 'center',
         fontFamily: 'SproutLandsDisplay, monospace, sans-serif',
-        fontSize: compact ? '20px' : '30px',
+        fontSize: wide ? `${Math.min(76, Math.floor(width * 0.055))}px` : '28px',
         fontStyle: 'bold',
         color: '#ffe596',
         stroke: '#3b2316',
@@ -1178,8 +1189,8 @@ export class TitleScene extends Phaser.Scene {
 
     const subtitle = this.add
       .text(
-        width / 2,
-        compact ? 42 : 72,
+        cardsX,
+        wide ? Math.max(54, height * 0.19) : titleY + 38,
         this.copySourceSlot !== null
           ? `SELECT AN EMPTY FILE TO COPY FILE ${this.copySourceSlot + 1} INTO`
           : 'SELECT AN ADVENTURE FILE',
@@ -1210,11 +1221,12 @@ export class TitleScene extends Phaser.Scene {
     });
     this.menuContainer.add(settingsBtn.container);
 
-    const slotW = Math.min(660, width - 32);
+    const slotW = wide ? Math.min(560, Math.floor(width * 0.53)) : Math.min(660, width - 32);
     const slotH = compact ? Math.min(76, Math.floor((height - 108) / 3)) : 100;
     const slotGap = compact ? 8 : 12;
     const totalH = SAVE_SLOT_COUNT * slotH + (SAVE_SLOT_COUNT - 1) * slotGap;
-    const startY = (compact ? 56 : 96) + (height - (compact ? 86 : 140) - totalH) / 2 + slotH / 2;
+    const top = wide ? Math.max(70, height * 0.22) : titleY + 54;
+    const startY = top + Math.max(0, height - top - totalH - 30) * 0.37 + slotH / 2;
 
     for (let i = 0; i < SAVE_SLOT_COUNT; i++) {
       const slot = i as SaveSlotIndex;
@@ -1225,7 +1237,7 @@ export class TitleScene extends Phaser.Scene {
 
       const cardBg = addSproutNineSlice(
         this,
-        width / 2,
+        cardsX,
         cy,
         slotW,
         slotH,
@@ -1236,11 +1248,11 @@ export class TitleScene extends Phaser.Scene {
       else if (isPasteTarget) cardBg.setTint(0xd4ffdc);
 
       const slotTag = this.add
-        .text(width / 2 - slotW / 2 + 14, cy - slotH / 2 + 10, `FILE ${slot + 1}`, {
+        .text(cardsX - slotW / 2 + 14, cy - slotH / 2 + 10, `FILE ${slot + 1}`, {
           fontFamily: 'SproutLandsCompact, SproutLandsUI, monospace',
           fontSize: compact ? '9px' : '11px',
           fontStyle: 'bold',
-          color: summary ? '#7a4b1e' : '#f2d9b1',
+          color: '#543a26',
         })
         .setOrigin(0, 0);
 
@@ -1248,7 +1260,7 @@ export class TitleScene extends Phaser.Scene {
 
       if (summary) {
         const clsMeta = CLASSES.find((c) => c.id === summary.heroClass) ?? CLASSES[0];
-        const sprX = width / 2 - slotW / 2 + (compact ? 44 : 56);
+        const sprX = cardsX - slotW / 2 + (compact ? 44 : 56);
         const portFrame = addSproutNineSlice(
           this,
           sprX,
@@ -1278,7 +1290,7 @@ export class TitleScene extends Phaser.Scene {
           .text(
             infoX,
             cy + (compact ? 7 : 9),
-            `♥ ${summary.hp}/${summary.maxHp}  •  ${summary.coins}g  •  Islands ${summary.islands}/25  •  Dungeons ${summary.dungeonsCleared}/4${summary.voidSpireFloor > 0 ? `  •  Void Fl.${summary.voidSpireFloor}` : ''}`,
+            `${summary.coins}g · ${summary.islands}/25 islands\n${summary.dungeonsCleared}/4 dungeons${summary.voidSpireFloor ? ` · Spire ${summary.voidSpireFloor}` : ''}`,
             {
               fontFamily: 'SproutLandsUI, monospace, sans-serif',
               fontSize: compact ? '9px' : '11px',
@@ -1290,7 +1302,7 @@ export class TitleScene extends Phaser.Scene {
         this.menuContainer.add([portFrame, spr, heroTitle, statsLine]);
 
         // Action buttons on right side of card
-        const rightX = width / 2 + slotW / 2 - 14;
+        const rightX = cardsX + slotW / 2 - 14;
         const btnH = compact ? 28 : 34;
 
         const launchSlot = () => {
@@ -1379,14 +1391,14 @@ export class TitleScene extends Phaser.Scene {
       } else {
         const emptyLabel = this.add
           .text(
-            width / 2,
+            cardsX,
             cy,
             isPasteTarget ? `TAP TO PASTE FILE ${this.copySourceSlot! + 1} HERE` : '+ NEW ADVENTURE',
             {
               fontFamily: 'SproutLandsDisplay, SproutLandsUI, monospace',
               fontSize: compact ? '12px' : '14px',
               fontStyle: 'bold',
-              color: isPasteTarget ? '#8ef5a7' : '#fff6e5',
+              color: isPasteTarget ? '#154c34' : '#35281d',
             },
           )
           .setOrigin(0.5);
@@ -1455,6 +1467,8 @@ export class TitleScene extends Phaser.Scene {
   }
 
   private showClassSelectMenu(targetSlot: SaveSlotIndex): void {
+    this.classSelectSlot = targetSlot;
+    this.game?.canvas?.setAttribute('aria-label', 'Choose a hero');
     if (!this.menuContainer) return;
     this.tweens.killTweensOf(this.menuContainer);
     this.menuContainer.removeAll(true);
@@ -1485,13 +1499,15 @@ export class TitleScene extends Phaser.Scene {
     this.menuContainer.add([header, sub]);
 
     const gap = compact ? 10 : 18;
-    const cardW = compact ? Math.min(180, Math.floor((width - 40 - gap * 3) / 4)) : 190;
+    const columns = width < 600 && height > width ? 2 : 4;
+    const rows = CLASSES.length / columns;
+    const cardW = compact ? Math.min(180, Math.floor((width - 24 - gap * (columns - 1)) / columns)) : 190;
     const cardH = compact ? Math.min(176, Math.floor(height * 0.48)) : 210;
-    const totalW = CLASSES.length * cardW + (CLASSES.length - 1) * gap;
+    const totalW = columns * cardW + (columns - 1) * gap;
     const startX = width / 2 - totalW / 2 + cardW / 2;
-    const cardY = compact ? height * 0.48 : height / 2 - 10;
+    const firstY = height * 0.48 - (rows - 1) * (cardH + gap) / 2;
 
-    const cards: Array<{ id: HeroClassId; bg: Phaser.GameObjects.NineSlice; brackets: Phaser.GameObjects.Image[] }> = [];
+    const cards: Array<{ id: HeroClassId; bg: SproutPanel; brackets: Phaser.GameObjects.Image[] }> = [];
     const refreshCards = () => {
       for (const c of cards) {
         const isSel = c.id === this.selected;
@@ -1501,7 +1517,8 @@ export class TitleScene extends Phaser.Scene {
     };
 
     CLASSES.forEach((cls, idx) => {
-      const cx = startX + idx * (cardW + gap);
+      const cx = startX + (idx % columns) * (cardW + gap);
+      const cardY = firstY + Math.floor(idx / columns) * (cardH + gap);
       const isSel = cls.id === this.selected;
       const bg = addSproutNineSlice(this, cx, cardY, cardW, cardH, 'panel_wood', 2)
         .setInteractive({ useHandCursor: true });
@@ -1587,13 +1604,13 @@ export class TitleScene extends Phaser.Scene {
       this.menuContainer?.add(children);
     });
 
-    const btnY = compact ? cardY + cardH / 2 + 26 : cardY + 146;
+    const btnY = firstY + (rows - 1) * (cardH + gap) + cardH / 2 + (compact ? 28 : 42);
     const btnH = compact ? 34 : 42;
 
     const backBtn = createSproutButton(this, {
-      x: width / 2 - (compact ? 96 : 114),
+      x: width / 2 - Math.min(width * 0.245, compact ? 96 : 114),
       y: btnY,
-      width: compact ? 156 : 176,
+      width: Math.min(width * 0.45, compact ? 156 : 176),
       height: btnH,
       label: '← BACK TO FILES',
       variant: 'tan',
@@ -1606,9 +1623,9 @@ export class TitleScene extends Phaser.Scene {
     });
 
     const startBtn = createSproutButton(this, {
-      x: width / 2 + (compact ? 96 : 114),
+      x: width / 2 + Math.min(width * 0.245, compact ? 96 : 114),
       y: btnY,
-      width: compact ? 176 : 196,
+      width: Math.min(width * 0.45, compact ? 176 : 196),
       height: btnH,
       label: 'START ADVENTURE',
       variant: 'white',

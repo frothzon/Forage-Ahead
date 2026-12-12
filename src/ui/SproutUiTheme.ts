@@ -129,7 +129,7 @@ export const SPROUT_UI_CSS = `
     padding: 2px 8px;
     font-size: 12px;
     font-weight: 700;
-    cursor: url('/assets/sprout_ui/cursors/cursor_catpaw_pointing_2x.png') 8 4, pointer;
+    cursor: url('assets/sprout_ui/cursors/cursor_catpaw_pointing_2x.png') 8 4, pointer;
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -194,7 +194,7 @@ export const SPROUT_UI_CSS = `
     background-repeat: no-repeat;
     background-position: center;
     image-rendering: pixelated;
-    cursor: url('/assets/sprout_ui/cursors/cursor_catpaw_pointing_2x.png') 8 4, pointer;
+    cursor: url('assets/sprout_ui/cursors/cursor_catpaw_pointing_2x.png') 8 4, pointer;
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -368,7 +368,7 @@ export const SPROUT_UI_CSS = `
     width: 24px;
     height: 16px;
     background: url('assets/sprout_ui/controls/slider_h_thumb_light.png') no-repeat center / 100% 100%;
-    cursor: url('/assets/sprout_ui/cursors/cursor_catpaw_holding_2x.png') 8 8, grab;
+    cursor: url('assets/sprout_ui/cursors/cursor_catpaw_holding_2x.png') 8 8, grab;
     border: none;
     image-rendering: pixelated;
   }

@@ -67,10 +67,10 @@ describe('getMaxCraftableCount', () => {
     expect(bridge).toBeDefined();
     expect(furnace).toBeDefined();
 
-    // build_bridge is scaled 2x -> 8 wood
-    expect(bridge.ingredients).toEqual([{ itemId: 'wood', count: 8 }]);
-    expect(getMaxCraftableCount(bridge, { wood: 19 }, 0)).toBe(2);
-    expect(getMaxCraftableCount(bridge, { wood: 7 }, 0)).toBe(0);
+    // A four-wood segment keeps early channel crossings affordable.
+    expect(bridge.ingredients).toEqual([{ itemId: 'wood', count: 4 }]);
+    expect(getMaxCraftableCount(bridge, { wood: 19 }, 0)).toBe(4);
+    expect(getMaxCraftableCount(bridge, { wood: 3 }, 0)).toBe(0);
 
     // build_furnace is scaled 5x -> 50 stone + 10 coal
     expect(furnace.ingredients).toEqual([

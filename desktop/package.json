@@ -1,0 +1,7 @@
+{
+  "name": "forage-ahead",
+  "productName": "Forage Ahead",
+  "version": "1.0.0",
+  "main": "main.cjs",
+  "private": true
+}

@@ -10801,20 +10801,6 @@
           "cols": 6,
           "rows": 4
         },
-        "special_vines_grow": {
-          "key": "monsters/Dryad/Dryad_special_vines_grow",
-          "frameWidth": 64,
-          "frameHeight": 64,
-          "cols": 3,
-          "rows": 1
-        },
-        "special_vines_ungrow": {
-          "key": "monsters/Dryad/Dryad_special_vines_ungrow",
-          "frameWidth": 64,
-          "frameHeight": 64,
-          "cols": 2,
-          "rows": 1
-        },
         "walk": {
           "key": "monsters/Dryad/Dryad_walk",
           "frameWidth": 64,
@@ -12704,20 +12690,6 @@
           "frameHeight": 56,
           "cols": 7,
           "rows": 4
-        },
-        "special_arrow": {
-          "key": "monsters/Samurai/Samurai_special_arrow",
-          "frameWidth": 48,
-          "frameHeight": 56,
-          "cols": 1,
-          "rows": 1
-        },
-        "special_arrow_impact": {
-          "key": "monsters/Samurai/Samurai_special_arrow_impact",
-          "frameWidth": 48,
-          "frameHeight": 56,
-          "cols": 1,
-          "rows": 1
         },
         "walk": {
           "key": "monsters/Samurai/Samurai_walk",

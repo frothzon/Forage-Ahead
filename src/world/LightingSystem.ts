@@ -79,25 +79,28 @@ export class LightingSystem {
   private destroyed = false;
 
   /** 0.00..0.20 Dawn, 0.20..0.60 Day, 0.60..0.78 Dusk, 0.78..1.00 Night */
-  public timeOfDay = 0.32;
-  public dayNumber = 1;
+  public get timeOfDay(): number { return this.clock.timeOfDay; }
+  public set timeOfDay(value: number) { this.clock.timeOfDay = value; }
+  public get dayNumber(): number { return this.clock.dayNumber; }
+  public set dayNumber(value: number) { this.clock.dayNumber = value; }
   public cycleDurationSec = 360;
   public paused = false;
 
-  constructor(scene: Phaser.Scene) {
+  constructor(scene: Phaser.Scene, private clock = { dayNumber: 1, timeOfDay: 0.32 }) {
     this.scene = scene;
     this.ensureLightTextures();
 
     const w = Math.max(320, scene.scale.width);
     const h = Math.max(200, scene.scale.height);
     const pad = LightingSystem.EDGE_PAD;
+    const flipRenderTarget = scene.renderer?.type === Phaser.WEBGL;
     const rtW = Math.ceil((w + pad * 2) * LightingSystem.RT_SCALE);
     const rtH = Math.ceil((h + pad * 2) * LightingSystem.RT_SCALE);
 
     this.lightmap = scene.add
       .renderTexture(w / 2, h / 2, rtW, rtH)
       .setOrigin(0.5, 0.5)
-      .setFlipY(true)
+      .setFlipY(flipRenderTarget)
       .setScrollFactor(0)
       .setDepth(8900)
       .setBlendMode(Phaser.BlendModes.MULTIPLY);
@@ -106,7 +109,7 @@ export class LightingSystem {
     this.beamMap = scene.add
       .renderTexture(w / 2, h / 2, rtW, rtH)
       .setOrigin(0.5, 0.5)
-      .setFlipY(true)
+      .setFlipY(flipRenderTarget)
       .setScrollFactor(0)
       .setDepth(8901)
       .setBlendMode(Phaser.BlendModes.ADD);
@@ -114,6 +117,17 @@ export class LightingSystem {
 
     // Register pure RGB additive blend mode once per WebGLRenderer (prevents leaking entries across scene loads)
     const renderer = scene.renderer;
+    if (renderer?.type === Phaser.CANVAS) {
+      const canvas = renderer as Phaser.Renderer.Canvas.CanvasRenderer;
+      // Phaser caches its blend table before its asynchronous feature probe can finish.
+      const ctx = canvas.gameContext;
+      ctx.save();
+      ctx.globalCompositeOperation = 'multiply';
+      const supportsMultiply = ctx.globalCompositeOperation === 'multiply';
+      ctx.restore();
+      if (supportsMultiply) canvas.blendModes[Phaser.BlendModes.MULTIPLY] = 'multiply';
+      else this.lightmap.setAlpha(0.3);
+    }
     if (renderer && renderer.type === Phaser.WEBGL) {
       const glRenderer = renderer as Phaser.Renderer.WebGL.WebGLRenderer;
       const cached = PURE_ADD_BLEND_CACHE.get(glRenderer);

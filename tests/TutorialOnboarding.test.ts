@@ -25,7 +25,20 @@ describe('TutorialOnboarding', () => {
     gs.grantStarterTool('pickaxe', 0, 'tool');
     expect(gs.hotbar[0]).toBe('pickaxe');
     expect(gs.hotbar[4]).toBe('berries');
-    expect(gs.inventory.pickaxe).toBe(1);
+    expect(gs.getItemCount('pickaxe')).toBe(1);
+    expect(gs.equipment.tool).toBe('pickaxe');
+  });
+
+  it('keeps one shortcut per relic and returns exactly one tutorial sword on equip', () => {
+    gs.startNewGameWithTutorial('Beastmaster');
+    gs.grantStarterTool('pickaxe', 0, 'tool');
+    gs.grantStarterTool('sword', 1, 'weapon');
+    gs.addItem('necro_rod', 1);
+    expect(gs.hotbar).toContain('necro_rod');
+    expect(gs.equipFromBag(gs.bagSlots.findIndex(slot => slot?.itemId === 'necro_rod'))).toBe(true);
+    expect(gs.hotbar[1]).toBe('necro_rod');
+    expect(gs.hotbar.filter(id => id === 'necro_rod')).toHaveLength(1);
+    expect(gs.getItemCount('sword')).toBe(1);
   });
 
   it('supports staggered menu tab unlocking and full unlock on tutorial completion', () => {

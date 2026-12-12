@@ -34,6 +34,7 @@ export interface QaStateSnapshot {
   energy: number;
   maxEnergy: number;
   coins: number;
+  resourcesGathered: number;
   ownedIslandsCount: number;
   clearedDungeons: string[];
   activeModal: string;
@@ -154,11 +155,11 @@ export function applyPresetToGameState(preset: QaPresetId): void {
     gameState.debugAddConsumablesPreset();
     gameState.debugAddLevels(5);
     const midItems: Array<[string, number]> = [
-      ['steel_sword', 1],
+      ['sword_iron', 1],
       ['bow', 1],
       ['fire_rod', 1],
-      ['iron_armor', 1],
-      ['boots_swift', 1],
+      ['armor_iron', 1],
+      ['ring_copper', 1],
       ['bomb', 15],
     ];
     for (const [id, qty] of midItems) {
@@ -166,22 +167,25 @@ export function applyPresetToGameState(preset: QaPresetId): void {
         gameState.addItem(id, qty - (gameState.inventory[id] ?? 0));
       }
     }
+    const armor = gameState.bagSlots.findIndex((s) => s?.itemId === 'armor_iron');
+    if (armor >= 0) gameState.equipFromBag(armor);
     gameState.coins = Math.max(gameState.coins, 2500);
     gameState.skillPoints = Math.max(gameState.skillPoints, 5);
-    gameState.hotbar = ['pickaxe', 'steel_sword', 'bow', 'fire_rod', 'bomb', 'hoe', 'watering_can', 'potion_red'];
+    gameState.hotbar = ['pickaxe', 'sword_iron', 'bow', 'fire_rod', 'bomb', 'hoe', 'watering_can', 'potion_red'];
     gameState.hp = gameState.getMaxHp();
     gameState.energy = gameState.getMaxEnergy();
     return;
   }
 
-  // endgame
-  applyPresetToGameState('midgame');
-  gameState.debugAddLevels(12);
+  // Leave room in the expedition bag for the boss relics and drops.
+  applyPresetToGameState('starter');
+  gameState.debugAddLevels(Math.max(0, 60 - gameState.level));
   gameState.debugUnlockAllSkills();
   gameState.debugUnlockAllRelics();
   const endItems: Array<[string, number]> = [
-    ['dragon_blade', 1],
-    ['crystal_ring', 1],
+    ['sword_wyrmheart', 1],
+    ['armor_voidwalker', 1],
+    ['trinket_chrono', 1],
     ['bomb', 30],
     ['potion_red', 15],
   ];
@@ -190,8 +194,12 @@ export function applyPresetToGameState(preset: QaPresetId): void {
       gameState.addItem(id, qty - (gameState.inventory[id] ?? 0));
     }
   }
+  for (const id of ['sword_wyrmheart', 'armor_voidwalker', 'trinket_chrono']) {
+    const idx = gameState.bagSlots.findIndex((s) => s?.itemId === id);
+    if (idx >= 0) gameState.equipFromBag(idx);
+  }
   gameState.coins = Math.max(gameState.coins, 50000);
-  gameState.hotbar = ['pickaxe', 'dragon_blade', 'fire_rod', 'thunder_rod', 'ice_rod', 'bow', 'bomb', 'potion_red'];
+  gameState.hotbar = ['pickaxe', 'sword_wyrmheart', 'fire_rod', 'thunder_rod', 'ice_rod', 'bow', 'bomb', 'potion_red'];
   gameState.hp = gameState.getMaxHp();
   gameState.energy = gameState.getMaxEnergy();
 }
@@ -206,6 +214,7 @@ export function buildBaseSnapshot(sceneName: string, overrides?: Partial<QaState
     energy: gameState.energy,
     maxEnergy: gameState.getMaxEnergy(),
     coins: gameState.coins,
+    resourcesGathered: gameState.stats.resourcesGathered,
     ownedIslandsCount: gameState.ownedIslands.size,
     clearedDungeons: Array.from(gameState.clearedDungeons),
     activeModal: 'none',
@@ -251,12 +260,12 @@ export interface QaBootTarget {
 }
 
 export function getQaBootTarget(): QaBootTarget | null {
-  const { scenarioId, heroClass } = getQaConfig();
+  const { scenarioId, heroClass, seed } = getQaConfig();
   if (!scenarioId) return null;
 
   resetQaReady();
-  gameState.eraseAllSavedData();
-  gameState.reset(heroClass);
+  gameState.startPreview('qa', heroClass);
+  gameState.worldSeed = gameState.terrainSeed = (seed >>> 0) || 1337;
 
   switch (scenarioId) {
     case 'title':

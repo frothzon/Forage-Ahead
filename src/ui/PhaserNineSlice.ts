@@ -3,6 +3,28 @@ import manifest from '../data/assetManifest.json';
 
 export type NineSlicePresetId = keyof typeof manifest.uiNineSlices;
 
+export type SproutPanel = Phaser.GameObjects.NineSlice | Phaser.GameObjects.Image;
+
+// Phaser's NineSlice draws only in WebGL. Bake the same nine patches for the Canvas renderer.
+function drawCanvasPanel(scene: Phaser.Scene, texture: Phaser.Textures.CanvasTexture, preset: NineSlicePresetId): void {
+  const spec = manifest.uiNineSlices[preset];
+  const frame = scene.textures.getFrame(spec.key);
+  const sx = [0, spec.left, frame.cutWidth - spec.right, frame.cutWidth];
+  const sy = [0, spec.top, frame.cutHeight - spec.bottom, frame.cutHeight];
+  const dx = [0, spec.left, texture.width - spec.right, texture.width];
+  const dy = [0, spec.top, texture.height - spec.bottom, texture.height];
+  const ctx = texture.context;
+  ctx.clearRect(0, 0, texture.width, texture.height);
+  ctx.imageSmoothingEnabled = false;
+  for (let row = 0; row < 3; row++) {
+    for (let col = 0; col < 3; col++) {
+      if (sx[col + 1] <= sx[col] || sy[row + 1] <= sy[row]) continue;
+      ctx.drawImage(frame.source.image as CanvasImageSource,
+        frame.cutX + sx[col], frame.cutY + sy[row], sx[col + 1] - sx[col], sy[row + 1] - sy[row],
+        dx[col], dy[row], dx[col + 1] - dx[col], dy[row + 1] - dy[row]);
+    }
+  }
+}
 export function addSproutNineSlice(
   scene: Phaser.Scene,
   x: number,
@@ -11,15 +33,25 @@ export function addSproutNineSlice(
   height: number,
   preset: NineSlicePresetId,
   scale = 2,
-): Phaser.GameObjects.NineSlice {
+): SproutPanel {
   const spec = manifest.uiNineSlices[preset];
+  const w = Math.max(spec.left + spec.right + 4, Math.round(width / scale));
+  const h = Math.max(spec.top + spec.bottom + 4, Math.round(height / scale));
+  if (scene.game?.renderer && scene.game.renderer.type === Phaser.CANVAS) {
+    const key = 'sprout-panel-' + Phaser.Utils.String.UUID();
+    const texture = scene.textures.createCanvas(key, w, h)!;
+    drawCanvasPanel(scene, texture, preset);
+    const panel = scene.add.image(x, y, key).setScale(scale);
+    panel.once('destroy', () => scene.textures.remove(key));
+    return panel;
+  }
   const ns = scene.add.nineslice(
     x,
     y,
     spec.key,
     undefined,
-    Math.max(spec.left + spec.right + 4, Math.round(width / scale)),
-    Math.max(spec.top + spec.bottom + 4, Math.round(height / scale)),
+    w,
+    h,
     spec.left,
     spec.right,
     spec.top,
@@ -45,7 +77,7 @@ export interface SproutButtonOptions {
 
 export interface SproutButtonHandle {
   container: Phaser.GameObjects.Container;
-  bg: Phaser.GameObjects.NineSlice;
+  bg: SproutPanel;
   text: Phaser.GameObjects.Text;
   setLabel: (label: string) => void;
 }
@@ -90,7 +122,9 @@ export function createSproutButton(scene: Phaser.Scene, opts: SproutButtonOption
   let isDown = false;
   const setPressed = (pressed: boolean) => {
     const spec = pressed ? pressedSpec : normalSpec;
-    if (scene.textures.exists(spec.key)) {
+    if (scene.game?.renderer && scene.game.renderer.type === Phaser.CANVAS) {
+      drawCanvasPanel(scene, bg.texture as Phaser.Textures.CanvasTexture, pressed ? pressedPreset : normalPreset);
+    } else if (scene.textures.exists(spec.key)) {
       bg.setTexture(spec.key);
     }
     text.y = pressed ? 1 : -1;

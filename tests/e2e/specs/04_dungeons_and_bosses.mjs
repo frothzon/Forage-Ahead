@@ -45,6 +45,18 @@ export const tests = [
 
       snap = await getSnapshot(page);
       await session.captureScreenshot('04_void_dragon_fight');
+      await holdKey(page, 'KeyD', 480);
+      const savedVictory = () => page.evaluate(() => {
+        const file = JSON.parse(localStorage.getItem('isles_of_foraging_save_v2_qa_slot_0') || '{}');
+        return file.finalBossDefeated === true && file.voidSpireHighestFloor >= 20;
+      });
+      for (let swing = 0; swing < 90 && !(await savedVictory()); swing++) {
+        await qaCall(page, 'triggerAction', 'attack_nearby', {itemId: 'sword_wyrmheart'});
+        await page.waitForTimeout(240);
+        if (swing === 12 || swing === 24) await holdKey(page, 'KeyD', 200);
+      }
+      ctx.assert(await savedVictory(), 'Defeated Vaelkor with the endgame loadout and saved the floor-20 victory');
+      await session.captureScreenshot('04_campaign_victory');
       ctx.setTelemetry(snap);
     },
   },

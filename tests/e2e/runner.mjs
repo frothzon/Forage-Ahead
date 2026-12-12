@@ -12,11 +12,17 @@ function parseCliArgs(argv) {
     workers: E2E_CONFIG.workers,
     filter: '',
     skipServer: false,
+    recordVideo: true,
+    canvas: false,
   };
 
   for (const arg of argv) {
     if (arg === '--headed') {
       opts.headed = true;
+    } else if (arg === '--canvas') {
+      opts.canvas = true;
+    } else if (arg === '--no-video') {
+      opts.recordVideo = false;
     } else if (arg === '--skip-server') {
       opts.skipServer = true;
     } else if (arg.startsWith('--workers=')) {
@@ -74,7 +80,7 @@ async function discoverTests(filter) {
   return allTests;
 }
 
-async function executeSingleTest(test, browser) {
+async function executeSingleTest(test, browser, recordVideo) {
   const startMs = Date.now();
   const assertions = [];
   const sessions = [];
@@ -90,6 +96,7 @@ async function executeSingleTest(test, browser) {
     async createSession(sessionOpts = {}) {
       const session = await createQaSession(browser, {
         testId: test.id,
+        recordVideo,
         ...sessionOpts,
       });
       sessions.push(session);
@@ -168,7 +175,7 @@ async function executeSingleTest(test, browser) {
   };
 }
 
-async function runWithPool(tests, browser, concurrency) {
+async function runWithPool(tests, browser, concurrency, recordVideo) {
   const results = new Array(tests.length);
   let nextIndex = 0;
 
@@ -178,7 +185,7 @@ async function runWithPool(tests, browser, concurrency) {
       if (idx >= tests.length) break;
       const test = tests[idx];
       console.log(`[START] ${test.id} (${test.category}) — ${test.title}`);
-      const res = await executeSingleTest(test, browser);
+      const res = await executeSingleTest(test, browser, recordVideo);
       results[idx] = res;
       const tag = res.status === 'pass' ? 'PASS' : 'FAIL';
       console.log(`[${tag}]  ${test.id} (${(res.durationMs / 1000).toFixed(2)}s)`);
@@ -236,10 +243,10 @@ async function main() {
 
     browser = await chromium.launch({
       headless: !opts.headed,
-      args: E2E_CONFIG.launchArgs,
+      args: opts.canvas ? ['--disable-webgl', '--disable-gpu'] : E2E_CONFIG.launchArgs,
     });
 
-    const results = await runWithPool(tests, browser, opts.workers);
+    const results = await runWithPool(tests, browser, opts.workers, opts.recordVideo);
     const totalDurationMs = Date.now() - suiteStartMs;
 
     buildGalleryReport({ results, totalDurationMs });

@@ -43,6 +43,7 @@ export class Enemy extends Phaser.GameObjects.Container {
   private attackCooldownMs = 0;
   private specialCooldownMs = 3200;
   private slowMs = 0;
+  public spotterMarkMs = 0;
   private wanderTimerMs = 0;
   private wanderVec = new Phaser.Math.Vector2(0, 0);
   private hitStunMs = 0;
@@ -323,6 +324,7 @@ export class Enemy extends Phaser.GameObjects.Container {
     opts?: { aggroMult?: number; maxAggroPx?: number; pacified?: boolean },
   ): void {
     if (this.isDead) return;
+    this.spotterMarkMs = Math.max(0, this.spotterMarkMs - dtMs);
     if (this.hitstopMs > 0) {
       this.hitstopMs = Math.max(0, this.hitstopMs - dtMs);
       if (this.hitstopMs <= 0 && this.sprite.anims?.isPaused) {
@@ -332,6 +334,8 @@ export class Enemy extends Phaser.GameObjects.Container {
     }
     const dt = dtMs / 1000;
     const isPacified = Boolean(opts?.pacified && !this.def.isBoss);
+    // Hybrid bosses use attackRange for their projectile. A contact strike must be dodgeable.
+    const meleeReach = this.def.isBoss ? Math.min(26, this.def.attackRange) : this.def.attackRange;
 
     if (this.attackCooldownMs > 0) this.attackCooldownMs -= dtMs;
     if (this.specialCooldownMs > 0) this.specialCooldownMs -= dtMs;
@@ -378,7 +382,7 @@ export class Enemy extends Phaser.GameObjects.Container {
           this.playMonAnim('attack', true);
           const proj = this.def.projectileKey ?? 'monster_projectiles/EnergyBall';
           actions.onFireProjectile(this.x, this.y - 4, nx * 110, ny * 110, this.effectiveDamage, proj);
-        } else if (this.pendingAttackType === 'melee' && dist <= this.def.attackRange + 8) {
+        } else if (this.pendingAttackType === 'melee' && dist <= meleeReach + 8) {
           this.recordEncounterIfNeeded();
           this.attackCooldownMs = 1100;
           this.playMonAnim('attack', true);
@@ -511,7 +515,7 @@ export class Enemy extends Phaser.GameObjects.Container {
           this.pendingAttackType = 'ranged';
         }
       } else {
-        if (dist > this.def.attackRange * 0.78) {
+        if (dist > meleeReach * 0.78) {
           this.steerAroundObstacles(nx * this.effectiveSpeed * speedMult * dt, ny * this.effectiveSpeed * speedMult * dt, isWalkable);
           this.playMonAnim('walk');
         } else if (this.attackCooldownMs <= 0) {

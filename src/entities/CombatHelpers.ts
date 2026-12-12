@@ -10,6 +10,7 @@ export interface ActiveProjectile {
   lifeMs: number;
   kind: 'arrow' | 'fire' | 'ice' | 'thunder' | 'necro' | 'enemy';
   pierce?: boolean;
+  familiarBolt?: { canCrit: boolean; remainingHits: number };
 }
 
 export type FloatingTextStyle = 'default' | 'damage' | 'crit' | 'xp' | 'exhausted';

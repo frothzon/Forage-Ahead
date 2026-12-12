@@ -1,4 +1,12 @@
 import { ITEMS, type EquipSlot, type GearStats, type ItemRarity } from '../data/items';
+import { CURIOS, type Curio } from '../data/curios';
+import { readSurvey, SURVEY_REGIONS, surveyKey } from '../data/surveys';
+import type { BiomeKind } from '../data/islands';
+import type { NodeKind } from '../world/ResourceNode';
+import {
+  dailyOrders, fieldOrder, FIELD_KIT, kitPrice, MAX_KIT_RANK, newExpeditionLog, readExpeditionLog,
+  type ExpeditionLog, type KitId,
+} from '../data/expeditions';
 import {
   getDeathRevivalFee,
   getReforgeCoinCost,
@@ -14,7 +22,7 @@ import {
 } from '../data/marketEconomy';
 
 export type { MarketQuote, MarketTrend };
-import { ISLANDS, STORY_CHAPTERS, getBiomeChapter, type DungeonId } from '../data/islands';
+import { DUNGEON_RELICS, ISLANDS, STORY_CHAPTERS, getBiomeChapter, type DungeonId } from '../data/islands';
 import { MONSTERS } from '../data/monsters';
 import { QUESTS, getQuestById, getQuestsForNpc, type QuestDef, type QuestObjective } from '../data/quests';
 import { RECIPES, type RecipeDef, type StructureType } from '../data/recipes';
@@ -169,6 +177,11 @@ export interface SaveData {
   spawnPoint?: { x: number; y: number; label: string } | null;
   dungeonSeeds?: Record<string, number>;
   worldSeed?: number;
+  terrainSeed?: number;
+  worldClock?: { dayNumber: number; timeOfDay: number };
+  expedition?: ExpeditionLog;
+  survey?: string[];
+  mapPin?: string | null;
   npcBrains?: Record<string, unknown>;
   npcGiftedDay?: Record<string, number>;
   npcClaimedSecrets?: string[];
@@ -316,6 +329,11 @@ export class GameState {
   public pendingToast: string | null = null;
   public dungeonSeeds: Record<string, number> = {};
   public worldSeed: number;
+  public terrainSeed: number;
+  public worldClock = { dayNumber: 1, timeOfDay: 0.32 };
+  public expedition = newExpeditionLog();
+  public survey = new Set<string>();
+  public mapPin: string | null = null;
   public npcBrains: Record<string, unknown> = {};
   public npcGiftedDay: Record<string, number> = {};
   public npcClaimedSecrets: string[] = [];
@@ -333,6 +351,7 @@ export class GameState {
   constructor() {
     this.dungeonSeeds = this.createInitialDungeonSeeds();
     this.worldSeed = this.generateRandomSeed();
+    this.terrainSeed = this.worldSeed;
     this.merchantStockBought = { day: 1, counts: {} };
   }
 
@@ -560,6 +579,10 @@ export class GameState {
     this.completedQuests = new Set();
     this.activeQuests = {};
     this.trackedQuestId = null;
+    this.worldClock = { dayNumber: 1, timeOfDay: 0.32 };
+    this.expedition = newExpeditionLog();
+    this.survey.clear();
+    this.mapPin = null;
 
     this.equipment = {
       weapon: 'sword',
@@ -604,6 +627,7 @@ export class GameState {
     this.bestiary = {};
     this.dungeonSeeds = this.createInitialDungeonSeeds();
     this.worldSeed = this.generateRandomSeed();
+    this.terrainSeed = this.worldSeed;
     this.npcBrains = {};
     this.npcGiftedDay = {};
     this.npcClaimedSecrets = [];
@@ -646,7 +670,10 @@ export class GameState {
       this.hotbar[preferredSlot] = itemId;
       this.selectedHotbarIndex = preferredSlot;
     }
-    if (equipSlot) this.equipment[equipSlot] = itemId;
+    if (equipSlot && this.equipment[equipSlot] !== itemId) {
+      const index = this.bagSlots.findIndex(slot => slot?.itemId === itemId);
+      if (index >= 0) this.equipFromBag(index, equipSlot);
+    }
     this.emit();
   }
 
@@ -895,7 +922,7 @@ export class GameState {
   }
 
   public getMaxEnergy(): number {
-    let base = 60 + (this.level - 1) * 6 + this.getEquippedStats().maxEnergy;
+    let base = 60 + (this.level - 1) * 6 + this.getEquippedStats().maxEnergy + 8 * this.expedition.kit.canteen;
     if (this.hasSkill('foraging_magnet')) base += 40;
     if (this.hasSkill('foraging_apex_harvest')) base += 30;
     if (this.hasSkill('fam_so_t2')) base += 15;
@@ -965,6 +992,111 @@ export class GameState {
 
   public getXpForNextLevel(): number {
     return getXpForLevel(this.level);
+  }
+
+  public getFieldOrders() {
+    return dailyOrders(this.worldSeed, this.worldClock.dayNumber, this.getStoryChapter());
+  }
+
+  public followCurio(id: string): void {
+    if (!this.tutorialCompleted || !CURIOS.some((c) => c.id === id) || this.expedition.curios[id] === 2) return;
+    this.expedition.followedCurio = this.expedition.followedCurio === id ? null : id;
+    this.emit();
+  }
+
+  public canClaimCurioItem(curio: Curio): boolean {
+    if (this.expedition.curios[curio.id] !== 2 || this.expedition.claimedCurioItems.includes(curio.id)) return false;
+    const [itemId, count] = curio.reward;
+    const item = ITEMS[itemId];
+    if (!item) return false;
+    if (item.equipSlot) return this.bagSlots.filter((s) => !s).length >= count;
+    return this.bagSlots.some((s) => !s || s.itemId === itemId);
+  }
+
+  public claimCurioItem(id: string): boolean {
+    const curio = CURIOS.find((c) => c.id === id);
+    if (!curio || !this.canClaimCurioItem(curio)) return false;
+    this.expedition.claimedCurioItems.push(id);
+    this.addItem(...curio.reward);
+    return true;
+  }
+
+  public searchCurios(biome: BiomeKind, kind: NodeKind) {
+    const found = [];
+    if (this.tutorialCompleted) {
+      for (const curio of CURIOS) {
+        const stage = this.expedition.curios[curio.id] ?? 0;
+        if (curio.biome !== biome || stage === 2 || curio.steps[stage] !== kind) continue;
+        this.expedition.curios[curio.id] = stage === 0 ? 1 : 2;
+        if (stage === 1) {
+          this.expedition.seals++;
+          if (this.expedition.followedCurio === curio.id) this.expedition.followedCurio = null;
+        }
+        found.push({ curio, complete: stage === 1 });
+      }
+    }
+    if (found.length) this.emit();
+    return found;
+  }
+
+  public surveyResource(biome: BiomeKind, kind: NodeKind): 'sample' | 'complete' | null {
+    const region = SURVEY_REGIONS[biome];
+    const key = surveyKey(biome, kind);
+    if (!region?.specimens.includes(kind) || this.survey.has(key)) return null;
+    this.survey.add(key);
+    const complete = region.specimens.every((specimen) => this.survey.has(surveyKey(biome, specimen)));
+    if (complete) this.expedition.seals++;
+    this.emit();
+    return complete ? 'complete' : 'sample';
+  }
+
+  public getCommissionProgress() {
+    const active = this.expedition.active;
+    if (!active) return null;
+    const order = fieldOrder(active.orderId, active.tier);
+    if (!order) return null;
+    const count = Math.max(0, Math.min(order.goal, this.stats[order.metric] - active.startingCount));
+    return { order, count, ready: count >= order.goal };
+  }
+
+  public acceptCommission(orderId: string): boolean {
+    const day = this.worldClock.dayNumber;
+    if (!this.tutorialCompleted || this.expedition.active || this.expedition.lastPaidDay >= day) return false;
+    const order = this.getFieldOrders().find((o) => o.id === orderId);
+    if (!order) return false;
+    this.expedition.active = { orderId, day, tier: this.getStoryChapter(), startingCount: this.stats[order.metric] };
+    this.emit();
+    return true;
+  }
+
+  public releaseCommission(): void {
+    if (!this.expedition.active) return;
+    this.expedition.active = null;
+    this.emit();
+  }
+
+  public collectCommission(): boolean {
+    const progress = this.getCommissionProgress();
+    if (!progress?.ready) return false;
+    this.expedition.active = null;
+    this.expedition.lastPaidDay = this.worldClock.dayNumber;
+    this.expedition.completed++;
+    this.expedition.seals++;
+    this.coins += progress.order.coins;
+    this.addXp(progress.order.xp);
+    return true;
+  }
+
+  public upgradeFieldKit(id: KitId): boolean {
+    if (!FIELD_KIT.some((k) => k.id === id)) return false;
+    const rank = this.expedition.kit[id];
+    const price = kitPrice(rank);
+    if (rank >= MAX_KIT_RANK || this.expedition.seals < price) return false;
+    this.expedition.seals -= price;
+    this.expedition.kit[id]++;
+    if (id === 'canteen') this.energy = Math.min(this.getMaxEnergy(), this.energy + 8);
+    this.emit();
+    return true;
   }
 
   public triggerAlert(alertKey: string, buttonId = 'menu'): void {
@@ -1045,6 +1177,18 @@ export class GameState {
       if (this.equipment[slot] === itemId) total += 1;
     }
     return total;
+  }
+
+  public getUnclaimedRelics(): string[] {
+    return ALL_DUNGEON_IDS.filter((id) => id === 'void_spire'
+      ? this.voidSpireHighestFloor >= 15 : this.clearedDungeons.has(id))
+      .map((id) => DUNGEON_RELICS[id]).filter((id) => !this.isGearOwned(id));
+  }
+
+  public claimDungeonRelic(id: string): boolean {
+    if (!this.getUnclaimedRelics().includes(id) || !this.bagSlots.includes(null)) return false;
+    this.addItem(id, 1);
+    return true;
   }
 
   public isGearOwned(itemId: string): boolean {
@@ -1174,7 +1318,8 @@ export class GameState {
     if (eqSlot === 'weapon' || eqSlot === 'tool') {
       if (prevEquipped && this.hotbar.includes(prevEquipped)) {
         const hbIdx = this.hotbar.indexOf(prevEquipped);
-        this.hotbar[hbIdx] = slotItem.itemId;
+        this.hotbar = this.hotbar.map((item, index) =>
+          index === hbIdx ? slotItem.itemId : item === slotItem.itemId ? '' : item);
       } else if (!this.hotbar.includes(slotItem.itemId)) {
         const emptyHb = this.hotbar.indexOf('');
         if (emptyHb !== -1) this.hotbar[emptyHb] = slotItem.itemId;
@@ -1259,9 +1404,33 @@ export class GameState {
     );
   }
 
+  public canFitCraftOutput(recipe: RecipeDef): boolean {
+    const id = recipe.outputItemId;
+    if (!id) return true;
+    const stackable = !ITEMS[id]?.equipSlot;
+    const slotsNeeded = stackable ? 1 : (recipe.outputCount ?? 1);
+    if (stackable && this.bagSlots.some((slot) => slot?.itemId === id)) return true;
+    let freeSlots = this.bagSlots.filter((slot) => !slot).length;
+    if (freeSlots >= slotsNeeded) return true;
+    // Consuming the last of an ingredient also frees its slot, even in a packed bag.
+    const remaining = new Map<string, number>();
+    for (const ingredient of recipe.ingredients) {
+      const cost = this.getStructureCostCount(ingredient.itemId, ingredient.count, recipe.station === 'build');
+      remaining.set(ingredient.itemId, (remaining.get(ingredient.itemId) ?? 0) + cost);
+    }
+    for (const slot of this.bagSlots) {
+      if (!slot) continue;
+      const needed = remaining.get(slot.itemId) ?? 0;
+      if (!needed) continue;
+      if (needed >= slot.count) freeSlots++;
+      remaining.set(slot.itemId, Math.max(0, needed - slot.count));
+    }
+    return freeSlots >= slotsNeeded;
+  }
+
   public craftRecipe(recipeId: string): boolean {
     const recipe = RECIPES.find((r) => r.id === recipeId);
-    if (!recipe || !this.canCraft(recipe)) return false;
+    if (!recipe || !this.canCraft(recipe) || !this.canFitCraftOutput(recipe)) return false;
     this.consumeIngredients(recipe);
     if (recipe.outputItemId) {
       this.addItem(recipe.outputItemId, recipe.outputCount ?? 1);
@@ -1456,6 +1625,7 @@ export class GameState {
     fee: number;
     spawnPoint: { x: number; y: number; label: string } | null;
   } {
+    this.recordStat('deaths', 1);
     const fee = getDeathRevivalFee(this._coins);
     if (fee > 0) {
       this.coins = this._coins - fee;
@@ -1485,7 +1655,7 @@ export class GameState {
     if (this.hasSkill('foraging_gather')) base *= 1.25;
     if (this.hasSkill('foraging_apex_harvest')) base *= 1.4;
     if (this.hasSkill('fam_bm_t12')) base *= 1.15;
-    return Math.round(base);
+    return Math.round(base) + 2 * this.expedition.kit.bracers;
   }
 
   public getWeaponDamage(weaponId: string): number {
@@ -1548,6 +1718,18 @@ export class GameState {
     return Math.min(cap, this.getRawCritPct(extraPct) / 100);
   }
 
+  public getGodslayerMultiplier(isBoss: boolean, voidSpireEnemyLevel = 0): number {
+    return (isBoss || voidSpireEnemyLevel >= 30) && this.hasSkill('magic_godslayer') ? 1.35 : 1;
+  }
+
+  public getHeroHit(baseDamage: number, enemyLevel: number, dodgeMomentum: boolean, marked: boolean, fixedCrit?: boolean) {
+    const markBonus = marked ? (this.hasSkill('fam_sw_t7') ? 15 : 8) : 0;
+    const crit = fixedCrit ?? (Math.random() < this.getCritChance((dodgeMomentum ? 15 : 0) + markBonus));
+    const raw = crit ? Math.round(baseDamage * this.getCritDamageMultiplier(marked)) : baseDamage;
+    const damage = Math.max(1, Math.round(raw * this.getDamageScaleVsEnemy(enemyLevel).dealMult));
+    return { crit, damage };
+  }
+
   public getCritDamageMultiplier(isTargetMarked = false): number {
     let mult = 1.65;
     if (isTargetMarked && this.hasSkill('fam_sw_t7')) mult += 0.2;
@@ -1578,7 +1760,7 @@ export class GameState {
   }
 
   public getPickupRadius(): number {
-    let r = this.hasSkill('foraging_magnet') ? 76 : 38;
+    let r = (this.hasSkill('foraging_magnet') ? 76 : 38) + 8 * this.expedition.kit.satchel;
     if (this.hasTrinketEffect('pickup_magnet')) r += 26;
     return r;
   }
@@ -1903,7 +2085,31 @@ export class GameState {
   ): void {
     if (amount > 0 && Number.isFinite(amount)) {
       this.stats[key] += amount;
+      if (this.expedition.active && this.getCommissionProgress()?.order.metric === key) this.emit();
     }
+  }
+
+  public recordSpireFloorClear(floor: number): boolean {
+    if (!Number.isInteger(floor) || floor <= this.voidSpireHighestFloor) return false;
+    this.voidSpireHighestFloor = floor;
+    this.hp = Math.min(this.getMaxHp(), this.hp + Math.ceil(this.getMaxHp() / 4));
+    this.energy = Math.min(this.getMaxEnergy(), this.energy + Math.ceil(this.getMaxEnergy() / 3));
+    this.emitVitals();
+    return true;
+  }
+
+  /** Apply one second of recovery, including the campfire warmth bonus. */
+  public recoverVitals(safe: boolean, nearWarmth = false): void {
+    const hasVitality = this.hasSkill('magic_vitality');
+    const hp = this.hp;
+    const energy = this.energy;
+    const baseRecovery = safe ? (hasVitality ? 4.5 : 2.2) : 0.44;
+    const energyGain = baseRecovery * (nearWarmth ? 1.5 : 1);
+    this.energy = Math.min(this.getMaxEnergy(), energy + energyGain);
+    if (safe && (hasVitality || this.hasTrinketEffect('regen_out_combat'))) {
+      this.hp = Math.min(this.getMaxHp(), hp + 2);
+    }
+    if (this.hp !== hp || this.energy !== energy) this.emitVitals();
   }
 
   public addPlayTime(dtMs: number): void {
@@ -1973,8 +2179,17 @@ export class GameState {
     return { petted, happiness: c.happiness, eggsCollected };
   }
 
+  private previewMode: 'qa' | 'promo' | null = null;
+
+  public startPreview(mode: 'qa' | 'promo', heroClass: HeroClassId): void {
+    this.previewMode = mode;
+    for (const slot of [0, 1, 2] as const) this.deleteSlot(slot);
+    this.activeSlotIndex = 0;
+    this.reset(heroClass);
+  }
+
   private getSlotKey(slot: SaveSlotIndex = this.activeSlotIndex): string {
-    return `${SAVE_KEY}_slot_${slot}`;
+    return `${SAVE_KEY}${this.previewMode ? "_" + this.previewMode : ""}_slot_${slot}`;
   }
 
   public setActiveSlot(slot: SaveSlotIndex): void {
@@ -1982,7 +2197,7 @@ export class GameState {
   }
 
   private migrateLegacySaveIfNeeded(): void {
-    if (typeof localStorage === 'undefined') return;
+    if (this.previewMode || typeof localStorage === 'undefined') return;
     const slot0Key = this.getSlotKey(0);
     if (localStorage.getItem(slot0Key) !== null) return;
     for (const legacyKey of [SAVE_KEY, 'isles_of_foraging_save_v1']) {
@@ -2039,6 +2254,11 @@ export class GameState {
       spawnPoint: this.spawnPoint,
       dungeonSeeds: { ...this.dungeonSeeds },
       worldSeed: this.worldSeed,
+      terrainSeed: this.terrainSeed,
+      worldClock: this.worldClock,
+      expedition: this.expedition,
+      survey: [...this.survey],
+      mapPin: this.mapPin,
       npcBrains: this.npcBrains,
       npcGiftedDay: { ...this.npcGiftedDay },
       npcClaimedSecrets: [...this.npcClaimedSecrets],
@@ -2223,6 +2443,15 @@ export class GameState {
       );
       this.activeQuests = data.activeQuests ?? {};
       this.trackedQuestId = data.trackedQuestId ?? null;
+      this.expedition = readExpeditionLog(data.expedition);
+      this.survey = readSurvey(data.survey);
+      this.mapPin = ISLANDS.some((i) => `${i.gx},${i.gy}` === data.mapPin) ? data.mapPin! : null;
+      // Legacy files only kept the day in the trading ledger and NPC schedules.
+      const dayCandidates = [1, data.worldClock?.dayNumber, data.marketLastDecayDay, data.merchantStockBought?.day,
+        ...Object.values(data.npcGiftedDay ?? {}), this.expedition.lastPaidDay, this.expedition.active?.day];
+      const dayNumber = dayCandidates.reduce<number>((day, n) => typeof n === 'number' && Number.isSafeInteger(n) ? Math.max(day, n) : day, 1);
+      const timeOfDay = data.worldClock?.timeOfDay;
+      this.worldClock = { dayNumber, timeOfDay: typeof timeOfDay === 'number' && timeOfDay >= 0 && timeOfDay < 1 ? timeOfDay : 0.32 };
       if (Array.isArray(data.bagSlots) && data.bagSlots.length === BAG_SIZE) {
         this.bagSlots = data.bagSlots;
       } else if (data.inventory) {
@@ -2243,13 +2472,21 @@ export class GameState {
         ? data.hotbar
         : ['pickaxe', 'sword', 'shovel', 'fishing_rod', 'berries', '', '', '', ''];
       this.selectedHotbarIndex = typeof data.selectedHotbarIndex === 'number' ? data.selectedHotbarIndex : 0;
+      // Previous versions could bind one relic twice when it replaced an equipped weapon.
+      const bindings = new Set<string>();
+      const selectedId = this.hotbar[this.selectedHotbarIndex];
+      this.hotbar = this.hotbar.map((id, index) => {
+        if (!id || (id === selectedId && index !== this.selectedHotbarIndex) || bindings.has(id)) return '';
+        bindings.add(id);
+        return id;
+      });
       this.buildings = Array.isArray(data.buildings) ? data.buildings : [];
       this.overlays = Array.isArray(data.overlays) ? data.overlays : [];
       this.savedNodes = data.savedNodes;
       this.savedDrops = data.savedDrops;
       this.ranchCreatures = Array.isArray(data.ranchCreatures) ? data.ranchCreatures : [];
       this.voidSpireHighestFloor = data.voidSpireHighestFloor ?? 0;
-      this.finalBossDefeated = data.finalBossDefeated ?? false;
+      this.finalBossDefeated = data.finalBossDefeated === true || this.voidSpireHighestFloor >= 20;
       this.seenMilestones = new Set(Array.isArray(data.seenMilestones) ? data.seenMilestones : []);
       this.activeAlerts = new Map(
         data.activeAlerts && typeof data.activeAlerts === 'object' ? Object.entries(data.activeAlerts) : [],
@@ -2377,6 +2614,7 @@ export class GameState {
         typeof data.worldSeed === 'number' && Number.isFinite(data.worldSeed) && (data.worldSeed >>> 0) > 0
           ? (data.worldSeed >>> 0)
           : this.generateRandomSeed();
+      this.terrainSeed = typeof data.terrainSeed === 'number' && Number.isSafeInteger(data.terrainSeed) && data.terrainSeed > 0 ? data.terrainSeed : 1337;
       this.npcBrains =
         data.npcBrains && typeof data.npcBrains === 'object' && !Array.isArray(data.npcBrains)
           ? (data.npcBrains as Record<string, unknown>)
@@ -2522,14 +2760,9 @@ export class GameState {
   }
 
   public eraseAllSavedData(): void {
-    if (typeof localStorage !== 'undefined') {
-      for (const k of LEGACY_SAVE_KEYS) {
-        localStorage.removeItem(k);
-      }
-      localStorage.clear();
-    }
-    if (typeof sessionStorage !== 'undefined') {
-      sessionStorage.clear();
+    for (const slot of [0, 1, 2] as const) this.deleteSlot(slot);
+    if (!this.previewMode && typeof localStorage !== 'undefined') {
+      for (const key of LEGACY_SAVE_KEYS) localStorage.removeItem(key);
     }
     this.reset(this.heroClass);
   }

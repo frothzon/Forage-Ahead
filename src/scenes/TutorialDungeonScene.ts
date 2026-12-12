@@ -653,11 +653,13 @@ export class TutorialDungeonScene extends Phaser.Scene {
 
   private hitTutorialEnemy(enemy: Enemy, itemId: string, nx: number, ny: number): void {
     const dmg = gameState.getWeaponDamage(itemId);
+    gameState.recordDamageDealt(dmg);
     const killed = enemy.takeDamage(dmg, nx, ny, this.isWalkable);
     SFX.playHit();
     spawnDirectionalSparks(this, enemy.x, enemy.y - 4, Math.atan2(ny, nx), 0xffffff, 5);
     spawnFloatingText(this, enemy.x, enemy.y - 16, `${dmg}`, '#ffffff', '8px', 'damage');
     if (killed) {
+      gameState.recordMonsterKill(enemy.def.id);
       spawnDeathBurst(this, enemy.x, enemy.y, enemy.def.id, false);
       SFX.playEnemyDeath();
       gameState.addXp(enemy.def.xp);
@@ -734,6 +736,7 @@ export class TutorialDungeonScene extends Phaser.Scene {
   update(_time: number, dtMs: number): void {
     if (transitionManager.isActive) return;
     const dt = Math.min(dtMs, 50);
+    gameState.addPlayTime(dt);
 
     gamepadManager.poll();
     if (dialogueBox.isActive()) {

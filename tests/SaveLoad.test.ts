@@ -30,6 +30,72 @@ describe('GameState save & load robustness', () => {
     (globalThis as unknown as { localStorage: Storage }).localStorage = createMemoryStorage();
   });
 
+  it('restores campaign victory for a legacy file with a confirmed floor-20 clear', () => {
+    localStorage.setItem('isles_of_foraging_save_v2_slot_0', JSON.stringify({
+      version: 2, heroClass: 'Gladiator', voidSpireHighestFloor: 20, finalBossDefeated: false,
+    }));
+    const game = new GameState();
+    expect(game.load()).toBe(true);
+    expect(game.finalBossDefeated).toBe(true);
+  });
+
+  it('keeps an older coastline and reconstructs the island day without moving structures', () => {
+    const gs = new GameState();
+    gs.reset('Beastmaster');
+    const building = { id: 'camp', type: 'bonfire' as const, tx: 68, ty: 70 };
+    gs.buildings = [building];
+    gs.save();
+    const key = 'isles_of_foraging_save_v2_slot_0';
+    const old = JSON.parse(localStorage.getItem(key)!);
+    delete old.terrainSeed;
+    delete old.worldClock;
+    delete old.expedition;
+    old.marketLastDecayDay = 4;
+    old.npcGiftedDay = { farmer: 6 };
+    localStorage.setItem(key, JSON.stringify(old));
+    expect(gs.load()).toBe(true);
+    expect(gs.terrainSeed).toBe(1337);
+    expect(gs.worldClock.dayNumber).toBe(6);
+    expect(gs.buildings).toEqual([building]);
+    expect(gs.expedition.seals).toBe(0);
+  });
+
+  it('round-trips survey notes, contract progress, a map pin and time of day', () => {
+    const gs = new GameState();
+    gs.reset('Sorcerer');
+    gs.worldClock = { dayNumber: 4, timeOfDay: 0.84 };
+    gs.surveyResource('winter', 'crystal_vein');
+    gs.acceptCommission(gs.getFieldOrders()[0].id);
+    gs.recordStat('resourcesGathered', 2);
+    gs.mapPin = '2,0';
+    gs.save();
+    const copy = new GameState();
+    expect(copy.load()).toBe(true);
+    expect(copy.worldClock).toEqual(gs.worldClock);
+    expect(copy.terrainSeed).toBe(gs.terrainSeed);
+    expect(copy.getCommissionProgress()?.count).toBe(2);
+    expect(copy.survey.has('winter/crystal_vein')).toBe(true);
+    expect(copy.mapPin).toBe('2,0');
+    copy.reset('Gladiator');
+    expect(copy.expedition.active).toBeNull();
+    expect(copy.survey.size).toBe(0);
+    expect(copy.mapPin).toBeNull();
+  });
+
+  it('isolates preview slots and preserves unrelated browser storage', () => {
+    const gs = new GameState();
+    gs.reset('Sorcerer');
+    gs.save(0);
+    const primary = localStorage.getItem('isles_of_foraging_save_v2_slot_0');
+    localStorage.setItem('other-app', 'kept');
+    gs.startPreview('qa', 'Gladiator');
+    expect(gs.hasSavedGame()).toBe(false);
+    gs.save(0);
+    gs.eraseAllSavedData();
+    expect(localStorage.getItem('isles_of_foraging_save_v2_slot_0')).toBe(primary);
+    expect(localStorage.getItem('other-app')).toBe('kept');
+  });
+
   it('round-trips player state through save() and load()', () => {
     const gs = new GameState();
     gs.reset('Gladiator');

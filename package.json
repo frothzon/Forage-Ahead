@@ -6,9 +6,13 @@
   "scripts": {
     "prepare-assets": "node scripts/prepare-assets.mjs",
     "prepare-music": "node scripts/prepare-music.mjs",
+    "predev": "node scripts/ensure-assets.mjs",
+    "prebuild": "node scripts/ensure-assets.mjs",
+    "pretest": "node scripts/ensure-assets.mjs",
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
+    "release:itch": "npm run build && python scripts/package-release.py",
     "test": "vitest run",
     "test:e2e": "npm run build && node tests/e2e/runner.mjs",
     "test:e2e:headed": "npm run build && node tests/e2e/runner.mjs --headed",

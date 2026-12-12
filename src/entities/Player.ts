@@ -725,9 +725,7 @@ export class FamiliarCompanion extends Phaser.GameObjects.Container {
             gameState.hasSkill('fam_bm_t8') &&
             this.attackCounter % 4 === 0;
           const isCrit = profile.canCrit && Math.random() < gameState.getCritChance();
-          const dmg = isCrit ? Math.round(profile.damage * gameState.getCritDamageMultiplier()) : profile.damage;
-
-          assists.onBite(foe.x, foe.y, dmg, {
+          assists.onBite(foe.x, foe.y, profile.damage, {
             isCrit,
             isSlam,
             isFlurry,

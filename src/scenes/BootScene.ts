@@ -22,22 +22,33 @@ export class BootScene extends Phaser.Scene {
       })
       .setOrigin(0.5);
 
-    this.load.on('progress', (val: number) => {
-      barFill.width = 312 * val;
+    this.load.json('field-art', 'assets/field-art.json');
+    this.load.once('complete', () => {
+      label.setText('Preparing the islands');
     });
-    this.load.on('complete', () => {
-      label.setText('Ready!');
+    this.registry.set('bootBar', barFill);
+  }
+
+  create(): void {
+    const pack: Record<string, string> = this.cache.json.get('field-art') ?? {};
+    const imageUrl = (path: string) => pack[path] ?? path;
+    const bar = this.registry.get('bootBar') as Phaser.GameObjects.Rectangle;
+    this.load.on('progress', (progress: number) => { bar.width = 312 * progress; });
+    this.load.once('complete', () => {
+      this.cache.json.remove('field-art');
+      this.registry.remove('bootBar');
+      this.enterGame();
     });
 
     // 1. Tilesets (as images for Phaser Tilemaps)
-    this.load.image('tileset_grass', 'assets/extras/Tileset_grass (free demo).png');
-    this.load.image('tileset_autumn', 'assets/extras/Tileset_autumn (free demo).png');
-    this.load.image('tileset_winter', 'assets/extras/Tileset_winter (free demo).png');
-    this.load.image('tileset_coastlines', 'assets/tileset/Coastlines.png');
-    this.load.image('tileset_dirt', 'assets/tileset/Dirt.png');
-    this.load.image('sprout_tilled_dirt', 'assets/sprout/tilled_dirt.png');
-    this.load.image('tileset_roads_stone', 'assets/tileset/Roads_stone.png');
-    this.load.image('tileset_stone_tile', 'assets/tileset/Stone tile.png');
+    this.load.image('tileset_grass', imageUrl('assets/extras/Tileset_grass (free demo).png'));
+    this.load.image('tileset_autumn', imageUrl('assets/extras/Tileset_autumn (free demo).png'));
+    this.load.image('tileset_winter', imageUrl('assets/extras/Tileset_winter (free demo).png'));
+    this.load.image('tileset_coastlines', imageUrl('assets/tileset/Coastlines.png'));
+    this.load.image('tileset_dirt', imageUrl('assets/tileset/Dirt.png'));
+    this.load.image('sprout_tilled_dirt', imageUrl('assets/sprout/tilled_dirt.png'));
+    this.load.image('tileset_roads_stone', imageUrl('assets/tileset/Roads_stone.png'));
+    this.load.image('tileset_stone_tile', imageUrl('assets/tileset/Stone tile.png'));
 
     // 2. Hero Spritesheets (all 48x48)
     const heroSpecs = manifest.heroes as Record<string, Record<string, { key: string; frameWidth: number; frameHeight: number }>>;
@@ -47,7 +58,7 @@ export class BootScene extends Phaser.Scene {
       for (const info of Object.values(anims)) {
         const img = images[info.key];
         if (!img) continue;
-        this.load.spritesheet(info.key, img.path, {
+        this.load.spritesheet(info.key, imageUrl(img.path), {
           frameWidth: info.frameWidth,
           frameHeight: info.frameHeight,
         });
@@ -63,7 +74,7 @@ export class BootScene extends Phaser.Scene {
       for (const anim of Object.values(spec.anims)) {
         const img = images[anim.key];
         if (!img) continue;
-        this.load.spritesheet(anim.key, img.path, {
+        this.load.spritesheet(anim.key, imageUrl(img.path), {
           frameWidth: spec.frameWidth,
           frameHeight: spec.frameHeight,
         });
@@ -81,19 +92,19 @@ export class BootScene extends Phaser.Scene {
     for (const fam of Object.values(familiarSpecs)) {
       const img = images[fam.key];
       if (img) {
-        this.load.spritesheet(fam.key, img.path, {
+        this.load.spritesheet(fam.key, imageUrl(img.path), {
           frameWidth: fam.frameWidth,
           frameHeight: fam.frameHeight,
         });
       }
       const iconImg = images[fam.iconKey];
       if (iconImg) {
-        this.load.image(fam.iconKey, iconImg.path);
+        this.load.image(fam.iconKey, imageUrl(iconImg.path));
       }
     }
     const bmIcon = images['familiars/beastmaster_base_icon'];
     if (bmIcon) {
-      this.load.image('familiars/beastmaster_base_icon', bmIcon.path);
+      this.load.image('familiars/beastmaster_base_icon', imageUrl(bmIcon.path));
     }
 
     // 4. Crops, Chests, Bonfire, Bobber, NPCs, Animals, Bomb
@@ -147,7 +158,7 @@ export class BootScene extends Phaser.Scene {
     for (const s of sheetLoads) {
       const img = images[s.key];
       if (img) {
-        this.load.spritesheet(s.key, img.path, { frameWidth: s.fw, frameHeight: s.fh });
+        this.load.spritesheet(s.key, imageUrl(img.path), { frameWidth: s.fw, frameHeight: s.fh });
       }
     }
 
@@ -156,7 +167,7 @@ export class BootScene extends Phaser.Scene {
     for (const uis of Object.values(uiSheets)) {
       const img = images[uis.key];
       if (img) {
-        this.load.spritesheet(uis.key, img.path, {
+        this.load.spritesheet(uis.key, imageUrl(img.path), {
           frameWidth: uis.frameWidth,
           frameHeight: uis.frameHeight,
         });
@@ -178,13 +189,14 @@ export class BootScene extends Phaser.Scene {
         key.startsWith('sprout_ui/')
       ) {
         if (!this.textures.exists(key) && !sheetLoads.some((s) => s.key === key) && !uiSheets[key]) {
-          this.load.image(key, img.path);
+          this.load.image(key, imageUrl(img.path));
         }
       }
     }
+    this.load.start();
   }
 
-  create(): void {
+  private enterGame(): void {
     registerAllAnimations(this);
     if (typeof window !== 'undefined') {
       const params = new URLSearchParams(window.location.search);

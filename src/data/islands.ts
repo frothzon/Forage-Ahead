@@ -4,6 +4,11 @@ export type BiomeKind = Exclude<TerrainType, 'water'>;
 
 export type DungeonId = 'skull_crypt' | 'sunken_tomb' | 'frost_cavern' | 'infernal_sanctum' | 'void_spire';
 
+export const DUNGEON_RELICS: Record<DungeonId, string> = {
+  skull_crypt: 'necro_rod', sunken_tomb: 'thunder_rod', frost_cavern: 'ice_rod',
+  infernal_sanctum: 'fire_rod', void_spire: 'void_rod',
+};
+
 export interface IslandNpcSpec {
   id: string;
   name: string;

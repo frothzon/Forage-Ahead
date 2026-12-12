@@ -1,3 +1,5 @@
+declare const __HAS_NPC_PACK__: boolean;
+import { SPECIMEN_NAME, SURVEY_REGIONS } from '../data/surveys';
 import Phaser from 'phaser';
 import { gamepadManager } from '../core/GamepadManager';
 import { onSettingsChange, settingsStore } from '../core/GameSettings';
@@ -404,7 +406,7 @@ export class OverworldScene extends Phaser.Scene {
   private hud!: HudController;
   private lighting!: LightingSystem;
   private ocean!: OceanSystem;
-  private shoreline!: ShorelineSystem;
+  private shoreline?: ShorelineSystem;
   private weather!: WeatherSystem;
   private cameraRig!: CameraRig;
   private fx!: EffectSequencer;
@@ -608,7 +610,7 @@ export class OverworldScene extends Phaser.Scene {
     this.bridgeSet.clear();
 
     this.initNpcBrainsAndCast();
-    if (typeof fetch === 'function') {
+    if (__HAS_NPC_PACK__ && typeof fetch === 'function') {
       fetch('assets/ai/forage_npcs.wsppack')
         .then((res) =>
           res.ok ? res.arrayBuffer() : Promise.reject(new Error('Failed to load forage_npcs.wsppack')),
@@ -646,8 +648,9 @@ export class OverworldScene extends Phaser.Scene {
     );
     this.cameras.main.centerOn(this.player.x, this.player.y);
 
-    this.lighting = new LightingSystem(this);
+    this.lighting = new LightingSystem(this, gameState.worldClock);
     this.weather = new WeatherSystem(this);
+    this.weather.setDay(gameState.worldClock.dayNumber);
     this.ocean = new OceanSystem(this);
     this.shoreline = new ShorelineSystem(this);
     this.shoreline.rebuild(this.terrainGrid, this.terrainLayer, WORLD_TILES);
@@ -743,6 +746,7 @@ export class OverworldScene extends Phaser.Scene {
       this.weather.destroy();
       this.ocean.destroy();
       this.shoreline?.destroy();
+      this.shoreline = undefined;
       this.critters.destroy();
       this.fishingLine?.destroy();
       this.fishingLine = undefined;
@@ -778,7 +782,7 @@ export class OverworldScene extends Phaser.Scene {
     const ox = gx * ISLAND_CELL_TILES;
     const oy = gy * ISLAND_CELL_TILES;
     const pad = Math.floor((ISLAND_CELL_TILES - INNER_ISLAND_SIZE) / 2);
-    const mask = generateIslandMask(gx, gy, 1337);
+    const mask = generateIslandMask(gx, gy, gameState.terrainSeed);
 
     for (let ly = 0; ly < INNER_ISLAND_SIZE; ly++) {
       for (let lx = 0; lx < INNER_ISLAND_SIZE; lx++) {
@@ -3343,10 +3347,10 @@ export class OverworldScene extends Phaser.Scene {
         triggerAction: (action, payload) => {
           if (action === 'harvest_nearby') {
             const node = this.nodes
-              .filter((n) => n.active)
+              .filter((n) => n.active && (!payload?.kind || n.kind === payload.kind))
               .sort((a, b) => Math.hypot(a.x - this.player.x, a.y - this.player.y) - Math.hypot(b.x - this.player.x, b.y - this.player.y))[0];
             if (!node) return false;
-            this.handlePrimaryAction(node.x, node.y, false);
+            this.handlePrimaryAction(node.x, node.y + node.collisionOffsetY, false);
             return true;
           }
           if (action === 'attack_nearby' || action === 'fire_weapon') {
@@ -3783,6 +3787,7 @@ export class OverworldScene extends Phaser.Scene {
       const skipInteract =
         itemId === 'salvage_hammer' ||
         preAimed?.kind === 'enemy' ||
+        (preAimed?.kind === 'node' && def.category === 'tool') ||
         swordAuto?.item instanceof Enemy ||
         ((preAimed !== null || swordAuto !== null) && this.findInteractableTarget()?.kind === 'npc');
       if (!skipInteract && this.handleInteractKey(true)) return;
@@ -5522,6 +5527,24 @@ export class OverworldScene extends Phaser.Scene {
 
     this.awardXp(node.xpReward);
     gameState.recordStat(node.kind === 'fish_spot' ? 'fishCaught' : 'resourcesGathered', 1);
+    if (fromPlayer) {
+      const discoveries = gameState.searchCurios(node.biome, node.kind);
+      const completed = discoveries.find((result) => result.complete);
+      if (completed) {
+        this.hud.showToast(completed.curio.name + ' recovered (+1 guild seal)');
+        SFX.playCraft();
+        spawnShockwaveRing(this, node.x, node.y, 0xffda8a, 38, 430);
+      } else if (discoveries.length) {
+        spawnFloatingText(this, node.x, node.y - 32, 'A clue! Check the Curios journal.', '#ffe5a3');
+      }
+      const entry = gameState.surveyResource(node.biome, node.kind);
+      if (entry === 'complete') {
+        this.hud.showToast(`${SURVEY_REGIONS[node.biome].name} surveyed · +1 guild seal`);
+        spawnShockwaveRing(this, node.x, node.y, 0xb5ecc6, 32, 340);
+      } else if (entry === 'sample') {
+        spawnFloatingText(this, node.x, node.y - 16, `${SPECIMEN_NAME[node.kind]} recorded`, '#b5ecc6');
+      }
+    }
     const bpName = tryUnlockBlueprintFromPool(getBlueprintsForNode(node.kind, node.biome), 0.18);
     if (bpName) {
       SFX.playLevelUp();
@@ -5552,13 +5575,10 @@ export class OverworldScene extends Phaser.Scene {
     );
   }
 
-  private damageEnemy(enemy: Enemy, baseDmg: number, dirX: number, dirY: number): void {
-    const bonusCrit = this.player.dodgeMomentumMs > 0 ? 15 : 0;
-    const crit = Math.random() < gameState.getCritChance(bonusCrit);
-    const scale = gameState.getDamageScaleVsEnemy(enemy.def.level);
-    const rawDmg = crit ? Math.round(baseDmg * 2) : baseDmg;
-    const dmg = Math.max(1, Math.round(rawDmg * scale.dealMult));
-    const hitAng = Math.atan2(dirY, dirX);
+  private damageEnemy(enemy: Enemy, baseDmg: number, dirX: number, dirY: number, familiarCrit?: boolean): void {
+    const mastery = gameState.getGodslayerMultiplier(!!enemy.def.isBoss);
+    const { crit, damage: dmg } = gameState.getHeroHit(baseDmg * mastery, enemy.def.level, this.player.dodgeMomentumMs > 0,
+      familiarCrit === undefined && enemy.spotterMarkMs > 0, familiarCrit);
     this.cameraRig.kick(dirX, dirY, crit ? 3.5 : 2.2, 80);
     if (crit) {
       this.fx.play('crit_strike', { x: enemy.x, y: enemy.y - 4 });
@@ -5567,7 +5587,7 @@ export class OverworldScene extends Phaser.Scene {
       SFX.playHit();
       this.cameraRig.addTrauma(0.14);
     }
-    spawnDirectionalSparks(this, enemy.x, enemy.y - 4, hitAng, crit ? 0xffe066 : 0xffffff, crit ? 9 : 5);
+    spawnDirectionalSparks(this, enemy.x, enemy.y - 4, Math.atan2(dirY, dirX), crit ? 0xffe066 : 0xffffff, crit ? 9 : 5);
     spawnFloatingText(
       this,
       enemy.x,
@@ -6328,10 +6348,6 @@ export class OverworldScene extends Phaser.Scene {
 
     if (this.regenTimerMs >= 1000) {
       this.regenTimerMs = 0;
-      const maxEn = gameState.getMaxEnergy();
-      const maxHp = gameState.getMaxHp();
-      const prevEn = gameState.energy;
-      const prevHp = gameState.hp;
       const { nightFactor } = this.lighting.getAmbientColor();
       const nearWarmth =
         nightFactor >= 0.45 &&
@@ -6341,16 +6357,8 @@ export class OverworldScene extends Phaser.Scene {
             (b.structureType === 'bonfire' || b.structureType === 'furnace' || b.structureType === 'lighthouse') &&
             Math.hypot(b.x - this.player.x, b.y - this.player.y) <= 72,
         );
-      const enRegen = (gameState.hasSkill('magic_vitality') ? 4.5 : 2.2) * 0.2 * (nearWarmth ? 1.5 : 1);
-      if (gameState.energy < maxEn) {
-        gameState.energy = Math.min(maxEn, gameState.energy + enRegen);
-      }
-      if ((gameState.hasSkill('magic_vitality') || gameState.hasTrinketEffect('regen_out_combat')) && gameState.hp < maxHp) {
-        gameState.hp = Math.min(maxHp, gameState.hp + 2);
-      }
-      if (gameState.energy !== prevEn || gameState.hp !== prevHp) {
-        gameState.emitVitals();
-      }
+      const safe = this.player.invulnerableMs <= 0 && !this.player.isActionLocked && !this.enemies.some(e => e.active && !e.isDead && Math.hypot(e.x - this.player.x, e.y - this.player.y) < 100);
+      gameState.recoverVitals(safe, nearWarmth);
     }
 
     gamepadManager.poll();
@@ -6736,7 +6744,7 @@ export class OverworldScene extends Phaser.Scene {
             spawnBurstParticles(this, target.x, target.y - 4, meta?.isSlam ? 0xff8833 : 0xffaa44, meta?.isSlam ? 9 : 5);
             const nx = (target.x - this.fox.x) / (Math.hypot(target.x - this.fox.x, target.y - this.fox.y) || 1);
             const ny = (target.y - this.fox.y) / (Math.hypot(target.x - this.fox.x, target.y - this.fox.y) || 1);
-            this.damageEnemy(target, dmg, nx, ny);
+            this.damageEnemy(target, dmg, nx, ny, meta?.isCrit ?? false);
             if (meta?.isCrit && gameState.hasSkill('fam_bm_t6')) {
               gameState.hp = Math.min(gameState.getMaxHp(), gameState.hp + 3);
             }
@@ -6744,7 +6752,7 @@ export class OverworldScene extends Phaser.Scene {
               for (const e of this.enemies) {
                 if (!e.active || e.isDead || e === target) continue;
                 if (Math.hypot(e.x - fx, e.y - fy) <= 48) {
-                  this.damageEnemy(e, Math.round(dmg * 0.7), nx, ny);
+                  this.damageEnemy(e, Math.round(dmg * 0.7), nx, ny, false);
                 }
               }
             }
@@ -6772,6 +6780,8 @@ export class OverworldScene extends Phaser.Scene {
               vx,
               vy,
               damage: meta.damage,
+                pierce: meta.pierce > 0,
+                familiarBolt: { canCrit: meta.canCrit, remainingHits: 1 + meta.pierce },
               fromPlayer: true,
               lifeMs: 1100,
               kind: gameState.heroClass === 'Swashbuckler' ? 'arrow' : 'thunder',
@@ -7293,12 +7303,13 @@ export class OverworldScene extends Phaser.Scene {
           this.cachedMinimapBridges.push({ tx: bx, ty: by });
         }
       }
-      const tracked = gameState.getTrackedQuest();
-      const waypoint = tracked?.waypoint
+      const pin = gameState.mapPin ? ISLANDS.find((i) => `${i.gx},${i.gy}` === gameState.mapPin) : undefined;
+      const target = pin ? { gx: pin.gx, gy: pin.gy, label: pin.name } : gameState.getTrackedQuest()?.waypoint;
+      const waypoint = target
         ? {
-            tx: tracked.waypoint.gx * ISLAND_CELL_TILES + Math.floor(ISLAND_CELL_TILES / 2),
-            ty: tracked.waypoint.gy * ISLAND_CELL_TILES + Math.floor(ISLAND_CELL_TILES / 2),
-            label: tracked.waypoint.label,
+            tx: target.gx * ISLAND_CELL_TILES + Math.floor(ISLAND_CELL_TILES / 2),
+            ty: target.gy * ISLAND_CELL_TILES + Math.floor(ISLAND_CELL_TILES / 2),
+            label: target.label,
           }
         : undefined;
       if (!this.cachedMinimapBuildings) {
@@ -8196,7 +8207,18 @@ export class OverworldScene extends Phaser.Scene {
               gameState.hp = Math.min(gameState.getMaxHp(), gameState.hp + 4);
               gameState.emit();
             }
-            this.damageEnemy(e, p.damage, p.vx / spd, p.vy / spd);
+            const bolt = p.familiarBolt;
+            if (bolt && gameState.heroClass === 'Swashbuckler' && gameState.hasSkill('fam_sw_t3')) {
+              if (e.spotterMarkMs > 0 && gameState.hasSkill('fam_sw_t8')) {
+                gameState.energy = Math.min(gameState.getMaxEnergy(), gameState.energy + 3);
+                gameState.emitVitals();
+              } else if (e.spotterMarkMs === 0) {
+                spawnFloatingText(this, e.x, e.y - 20, 'Marked', '#9df4d9');
+              }
+              e.spotterMarkMs = 4000;
+            }
+            const familiarCrit = bolt ? bolt.canCrit && Math.random() < gameState.getCritChance() : undefined;
+            this.damageEnemy(e, p.damage, p.vx / spd, p.vy / spd, familiarCrit);
             if (kindStr === 'fire') {
               const splashDmg = Math.max(1, Math.round(p.damage * 0.25));
               for (const other of this.enemies) {
@@ -8216,7 +8238,7 @@ export class OverworldScene extends Phaser.Scene {
             if (kindStr === 'void') {
               this.cameraRig.addTrauma(0.18);
             }
-            if (!p.pierce) {
+            if (!p.pierce || (bolt && --bolt.remainingHits <= 0)) {
               hit = true;
               break;
             }
@@ -8225,7 +8247,7 @@ export class OverworldScene extends Phaser.Scene {
         if (!hit) {
           for (const n of this.nodes) {
             if (n.active && n.solid && Math.hypot(n.x - p.sprite.x, n.y - p.sprite.y) <= 10) {
-              this.hitResourceNode(n, Math.round(p.damage * 0.45));
+              this.hitResourceNode(n, Math.round(p.damage * 0.45), !p.familiarBolt);
               hit = true;
               break;
             }

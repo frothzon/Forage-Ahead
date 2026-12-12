@@ -391,6 +391,7 @@ export class HouseScene extends Phaser.Scene {
   update(_time: number, dtMs: number): void {
     if (transitionManager.isActive) return;
     const dt = Math.min(dtMs, 50);
+    gameState.addPlayTime(dt);
 
     gamepadManager.poll();
     if (dialogueBox.isActive()) {

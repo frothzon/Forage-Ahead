@@ -97,10 +97,7 @@ export async function createQaSession(browser, options = {}) {
 
   const contextOptions = {
     viewport,
-    recordVideo: {
-      dir: tempVideoDir,
-      size: viewport,
-    },
+    ...(options.recordVideo === false ? {} : { recordVideo: { dir: tempVideoDir, size: viewport } }),
   };
   if (typeof options.hasTouch === 'boolean') contextOptions.hasTouch = options.hasTouch;
   if (typeof options.isMobile === 'boolean') contextOptions.isMobile = options.isMobile;

@@ -7,7 +7,11 @@ import {
   type EquipmentSlotKey,
   type InventoryFeedEvent,
 } from '../core/GameState';
+import { chartIsland, renderIslandDetail } from './IslandAtlas';
 import { Haptics } from '../core/Haptics';
+import { CURIOS, CURIO_BIOMES } from '../data/curios';
+import { renderExpeditionBoard, renderJournalTabs, type JournalPage } from './ExpeditionBoard';
+import { type KitId } from '../data/expeditions';
 import { formatCompactNumber } from '../core/FormatNumber';
 import { fmtKeySuffix, isMobileTouchDevice } from '../core/Platform';
 
@@ -39,9 +43,7 @@ import {
   ISLAND_CELL_TILES,
   STORY_CHAPTERS,
   TILE_PX,
-  WORLD_GRID_SIZE,
   getIslandAt,
-  getIslandRecommendedLevel,
 } from '../data/islands';
 import { MONSTERS } from '../data/monsters';
 import {
@@ -403,6 +405,8 @@ export class HudController {
   private mobileBuildLabelEl?: HTMLElement;
   private tooltipEl!: HTMLElement;
   private questTrackerCollapsed = false;
+  private atlasSelection: string | null = null;
+  private journalPage: JournalPage = 'orders';
   private promoChromeHidden = false;
 
   public activeModal: HudModal = 'none';
@@ -436,7 +440,7 @@ export class HudController {
   private lastModalTab: HudModal = 'none';
   private toastTimer?: number;
   private toastMsg = '';
-  private timeLabelText = 'Day 1 • Sunny';
+  private timeLabelText = `Day ${gameState.worldClock.dayNumber}`;
   private timeBadgeEl: HTMLElement | null = null;
   private weatherIconEl: HTMLImageElement | null = null;
   private lastWeatherIconName = '';
@@ -488,6 +492,7 @@ export class HudController {
   }
 
   private hudScale = 1;
+  private layoutModal: HudModal | null = null;
 
   private handleResize = (): void => {
     this.applyResponsiveHudScale();
@@ -525,7 +530,9 @@ export class HudController {
     const parentRect = this.root.parentElement?.getBoundingClientRect();
     const vw = Math.max(320, parentRect?.width || window.innerWidth);
     const vh = Math.max(200, parentRect?.height || window.innerHeight);
-    const scale = vw < 1150 || vh < 540 ? Math.min(1, vw / 1150, vh / 540) : 1;
+    const portraitJournal = vw < 650 && vh > vw && (this.activeModal === 'quests' || this.activeModal === 'map');
+    this.root.dataset.portraitJournal = String(portraitJournal);
+    const scale = !portraitJournal && (vw < 1150 || vh < 540) ? Math.min(1, vw / 1150, vh / 540) : 1;
     this.hudScale = scale;
     if (scale < 0.999) {
       this.root.style.inset = 'auto';
@@ -1262,6 +1269,7 @@ export class HudController {
     this.feedLayer.className = 'item-feed-stack';
     this.modalLayer = document.createElement('div');
     this.hotbarLayer = document.createElement('div');
+    this.hotbarLayer.classList.add('game-hotbar-layer');
     this.mobileBuildLayer = document.createElement('div');
     this.mobileBuildLayer.className = 'hud-panel hud-interactive';
     this.mobileBuildLayer.style.cssText =
@@ -1464,7 +1472,7 @@ export class HudController {
         align-items: center;
         justify-content: center;
         position: relative;
-        cursor: url('/assets/sprout_ui/cursors/cursor_catpaw_pointing_2x.png') 8 4, pointer;
+        cursor: url('assets/sprout_ui/cursors/cursor_catpaw_pointing_2x.png') 8 4, pointer;
         font-size: 10px;
         transition: transform 80ms ease, filter 80ms ease;
       }
@@ -1831,7 +1839,7 @@ export class HudController {
         font-weight: 700;
         white-space: nowrap;
         flex-shrink: 0;
-        cursor: url('/assets/sprout_ui/cursors/cursor_catpaw_pointing_2x.png') 8 4, pointer;
+        cursor: url('assets/sprout_ui/cursors/cursor_catpaw_pointing_2x.png') 8 4, pointer;
         image-rendering: pixelated;
         -webkit-font-smoothing: none;
         font-smooth: never;
@@ -1965,7 +1973,7 @@ export class HudController {
         align-items: center;
         justify-content: center;
         position: relative;
-        cursor: url('/assets/sprout_ui/cursors/cursor_catpaw_pointing_2x.png') 8 4, pointer;
+        cursor: url('assets/sprout_ui/cursors/cursor_catpaw_pointing_2x.png') 8 4, pointer;
       }
       .inv-slot:hover { background-image: url('assets/sprout_ui/slots/slot_round_med.png'); }
       .inv-slot.selected { filter: brightness(1.08); }
@@ -1984,7 +1992,7 @@ export class HudController {
         color: #3b2316;
         text-shadow: 0 1px 0 rgba(255, 246, 229, 0.72);
         image-rendering: pixelated;
-        cursor: url('/assets/sprout_ui/cursors/cursor_catpaw_pointing_2x.png') 8 4, pointer;
+        cursor: url('assets/sprout_ui/cursors/cursor_catpaw_pointing_2x.png') 8 4, pointer;
       }
       .equip-slot:hover { filter: brightness(1.05); }
       .equip-slot.selected { filter: drop-shadow(0 0 4px #ffe066) brightness(1.06); }
@@ -2194,7 +2202,7 @@ export class HudController {
         gap: 8px;
         padding: 6px 8px;
         text-align: left;
-        cursor: url('/assets/sprout_ui/cursors/cursor_catpaw_pointing_2x.png') 8 4, pointer;
+        cursor: url('assets/sprout_ui/cursors/cursor_catpaw_pointing_2x.png') 8 4, pointer;
         transition: filter 90ms ease, transform 70ms ease;
       }
       .bestiary-entry-row:hover {
@@ -2369,6 +2377,10 @@ export class HudController {
   }
 
   public render(): void {
+    if (this.layoutModal !== this.activeModal) {
+      this.layoutModal = this.activeModal;
+      this.applyResponsiveHudScale();
+    }
     this.renderChrome();
     this.renderBanners();
     this.renderModal();
@@ -2378,7 +2390,7 @@ export class HudController {
     const hideChrome = modalOpen || this.promoChromeHidden;
     if (this.chromeLayer) this.chromeLayer.style.display = hideChrome ? 'none' : 'block';
     if (this.feedLayer) this.feedLayer.style.display = hideChrome ? 'none' : 'flex';
-    if (this.hotbarLayer) this.hotbarLayer.style.display = this.promoChromeHidden && !modalOpen ? 'none' : 'block';
+    if (this.hotbarLayer) this.hotbarLayer.style.display = (this.promoChromeHidden && !modalOpen) || this.root.dataset.portraitJournal === 'true' ? 'none' : 'block';
     const touchEl = this.chromeLayer?.querySelector<HTMLElement>('#hud-touch-controls');
     if (touchEl) {
       touchEl.style.display = this.touchEnabled && !modalOpen ? 'block' : 'none';
@@ -2467,8 +2479,13 @@ export class HudController {
 
     const trackerEl = this.chromeLayer.querySelector<HTMLElement>('#hud-quest-tracker');
     if (trackerEl) {
-      const tracked = gameState.getTrackedQuest();
-      let trackerSig = 'none';
+      const curio = CURIOS.find((c) => c.id === gameState.expedition.followedCurio);
+      const curioStage = curio && gameState.expedition.curios[curio.id] === 1 ? 1 : 0;
+      const tracked = curio ? null : gameState.getTrackedQuest();
+      const contract = gameState.tutorialCompleted ? gameState.getCommissionProgress() : null;
+      const boardOpen = gameState.tutorialCompleted && gameState.expedition.lastPaidDay < gameState.worldClock.dayNumber;
+      let trackerSig = contract ? `order/${contract.order.id}/${contract.count}` : boardOpen ? 'board' : 'none';
+      if (curio) trackerSig = `curio/${curio.id}/${curioStage}`;
       let ready = false;
       let objProgress: number[] | null = null;
       if (tracked) {
@@ -2480,7 +2497,14 @@ export class HudController {
         trackerEl.dataset.trackerSig = trackerSig;
         const topNavEl = this.chromeLayer.querySelector<HTMLElement>('#hud-top-nav');
         const navBottom = topNavEl ? topNavEl.getBoundingClientRect().bottom : 44;
-        if (!tracked) {
+        if (!tracked && (curio || contract || boardOpen)) {
+          trackerEl.style.display = 'block';
+          trackerEl.style.top = `${Math.max(52, navBottom / this.hudScale + 6)}px`;
+          const head = curio ? CURIO_BIOMES[curio.biome] + ' curio' : contract?.order.title ?? 'Expedition journal';
+          const sub = curio ? curio.clues[curioStage] : contract ? (contract.ready ? 'Collect your reward' : `${contract.order.action} · ${contract.count}/${contract.order.goal}`) : 'Choose today’s contract';
+          trackerEl.innerHTML = `<div class="field-tracker"><img alt="" src="assets/${curio ? 'ui_icons/' + curio.icon : 'hud_icons/' + (contract?.order.icon ?? 'compass')}.png"><div><strong>${head}</strong><span>${sub}</span></div></div>`;
+          this.feedLayer.style.top = `${trackerEl.getBoundingClientRect().bottom / this.hudScale + 8}px`;
+        } else if (!tracked) {
           trackerEl.style.display = 'none';
           this.feedLayer.style.top = `${Math.max(54, navBottom + 8)}px`;
         } else {
@@ -2627,6 +2651,7 @@ export class HudController {
       });
       this.bindMultiTouchTap(this.chromeLayer.querySelector<HTMLElement>('#hud-quest-tracker'), () => {
         SFX.playUiClick();
+        this.journalPage = gameState.expedition.followedCurio ? 'curios' : gameState.getTrackedQuest() ? 'quests' : 'orders';
         this.toggleModal('quests');
       });
       this.bindMultiTouchTap(this.chromeLayer.querySelector<HTMLElement>('[data-action="save"]'), () =>
@@ -3054,7 +3079,7 @@ export class HudController {
       { id: 'inventory' as const, label: `Character${showKeys ? ' [I]' : ''}` },
       { id: 'craft' as const, label: `Craft${showKeys ? ' [Tab]' : ''}` },
       { id: 'skills' as const, label: `Skills${showKeys ? ' [K]' : ''}${gameState.skillPoints > 0 ? ` (+${gameState.skillPoints})` : ''}` },
-      { id: 'quests' as const, label: `Quests${showKeys ? ' [Q]' : ''}${activeCount > 0 ? ` (${activeCount})` : ''}` },
+      { id: 'quests' as const, label: `Journal${showKeys ? ' [Q]' : ''}${activeCount > 0 ? ` (${activeCount})` : ''}` },
       { id: 'map' as const, label: `Map${showKeys ? ' [M]' : ''} (${gameState.ownedIslands.size}/25)` },
       {
         id: 'bestiary' as const,
@@ -3079,6 +3104,9 @@ export class HudController {
         <div class="hud-panel-wood ledger-window ${justOpened ? 'modal-enter' : ''}" onclick="event.stopPropagation()">
           <button class="sl-icon-btn modal-close-btn" data-action="close-modal" title="${showKeys ? 'Close [Esc]' : 'Close'}"></button>
           <div class="hud-panel-inset ledger-tabs">
+            <select class="ledger-page-select" aria-label="Choose a menu page">
+              ${tabs.map((t) => `<option value="${t.id}" ${this.activeModal === t.id ? 'selected' : ''}>${t.label.split(' [')[0]}</option>`).join('')}
+            </select>
             <div class="ledger-tab-strip">
               ${tabs
                 .map((t) => {
@@ -3602,7 +3630,8 @@ export class HudController {
                 const lockedByBlueprint = r.unlockMode === 'blueprint' && !gameState.unlockedBlueprints.has(r.id);
                 const lockedBySkill = r.requiresSkill && !gameState.hasSkill(r.requiresSkill);
                 const hasMats = gameState.canCraft(r);
-                const canAction = isQueuedStation ? Boolean(selectedStation) && inRange && !queueFull && hasMats : hasMats;
+                const bagFull = !isQueuedStation && !gameState.canFitCraftOutput(r);
+                const canAction = hasMats && !bagFull && (!isQueuedStation || (Boolean(selectedStation) && inRange && !queueFull));
                 const isBuild = r.station === 'build';
                 const ingsList = r.ingredients
                   .map((ing) => {
@@ -3639,7 +3668,7 @@ export class HudController {
                         : queueFull
                           ? 'Full'
                           : `${timeSec}s`
-                      : 'Craft';
+                      : bagFull ? 'Bag full' : 'Craft';
                 return `
                   <div class="${lockedByBlueprint ? 'hud-panel-inset' : 'hud-dock-light'}" style="padding:5px 8px; display:flex; flex-direction:column; justify-content:space-between; gap:4px; opacity:${lockedByBlueprint ? '0.82' : '1'};">
                     <div style="display:flex; align-items:center; gap:6px;">
@@ -3720,104 +3749,37 @@ export class HudController {
   }
 
   private renderMapTab(): string {
-    const biomeColors: Record<string, string> = {
-      grass: '#3f8a4d',
-      autumn: '#b86832',
-      graveyard: '#544e6e',
-      winter: '#5fa8c4',
-      infernal: '#8c313b',
-    };
-    const worldStats = this.callbacks.getWorldDebugStats?.();
-    const ptx = worldStats?.playerTx ?? Math.floor((gameState.playerPos?.x ?? 0) / TILE_PX);
-    const pty = worldStats?.playerTy ?? Math.floor((gameState.playerPos?.y ?? 0) / TILE_PX);
-    const curGx = Math.max(0, Math.min(WORLD_GRID_SIZE - 1, Math.floor(ptx / ISLAND_CELL_TILES)));
-    const curGy = Math.max(0, Math.min(WORLD_GRID_SIZE - 1, Math.floor(pty / ISLAND_CELL_TILES)));
-    const curSpec = getIslandAt(curGx, curGy);
-    const hasLiveNpcMarkers = typeof this.callbacks.getMapNpcMarkers === 'function';
-    const npcMarkers = this.callbacks.getMapNpcMarkers?.() ?? [];
-    const markersByIsland = groupNpcMarkersByIsland(npcMarkers);
-
-    let gridHtml = `<div style="display:grid; grid-template-columns:repeat(${WORLD_GRID_SIZE}, 1fr); grid-template-rows:repeat(${WORLD_GRID_SIZE}, 1fr); gap:6px; height:100%; min-height:0;">`;
-    for (let gy = 0; gy < WORLD_GRID_SIZE; gy++) {
-      for (let gx = 0; gx < WORLD_GRID_SIZE; gx++) {
-        const spec = getIslandAt(gx, gy);
-        if (!spec) continue;
-        const isCurrentRegion = gx === curGx && gy === curGy;
-        const owned = gameState.ownedIslands.has(`${gx},${gy}`);
-        const adj = gameState.isIslandAdjacentToOwned(gx, gy);
-        const cost = gameState.getIslandCost(gx, gy);
-        const recLv = getIslandRecommendedLevel(spec);
-        const storyLock = gameState.getIslandStoryLockReason(gx, gy);
-        const canBuy = adj && !storyLock && gameState.coins >= cost;
-        const lvColor = recLv - gameState.getPowerLevel() >= 3 ? '#ff8a93' : '#d2e2f2';
-        const clearedDung = spec.dungeonId && gameState.clearedDungeons.has(spec.dungeonId);
-        const dungTag = spec.dungeonId ? (clearedDung ? ' • ✓ Dungeon' : ' • 💀 Dungeon') : '';
-        const islandNpcMarkers = owned ? (markersByIsland.get(`${gx},${gy}`) ?? []) : [];
-        const npcPinsHtml = owned ? buildMapIslandNpcPinsHtml(islandNpcMarkers) : '';
-        const npcTag = spec.npc && (!owned || !hasLiveNpcMarkers) ? ` • 🏠 ${spec.npc.name.split(' ').pop()}` : '';
-        const highlightStyle = isCurrentRegion
-          ? 'box-shadow:0 0 0 2px #ffe066, 0 0 12px rgba(255,224,102,0.85); border:1.5px solid #ffe066; position:relative;'
-          : '';
-        gridHtml += `
-          <div class="hud-panel-inset" style="padding:5px 7px; background:${owned ? biomeColors[spec.biome] : 'rgba(30,20,14,0.85)'}; display:flex; flex-direction:column; justify-content:space-between; min-height:0; overflow:hidden; ${highlightStyle}" title="${storyLock ?? ''}">
-            <div style="min-height:0;">
-              <div style="display:flex; justify-content:space-between; align-items:center; gap:4px;">
-                <span style="font-size:11px; font-weight:800; color:#fff6e5; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${isCurrentRegion ? '📍 ' : ''}${spec.name}</span>
-                <span style="font-size:9px; color:${owned ? '#e6ffea' : lvColor}; font-weight:700;">Lv.${recLv}</span>
-              </div>
-              <div style="font-size:9px; color:#f2d9b1; text-transform:capitalize; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${spec.biome}${dungTag}${npcTag}</div>
-              ${npcPinsHtml}
-            </div>
-            <div style="display:flex; justify-content:space-between; align-items:center; gap:4px;">
-              ${
-                owned
-                  ? `<span style="font-size:9px; font-weight:800; color:#a3f7b5;">✓ OWNED</span>`
-                  : storyLock
-                    ? `<span style="font-size:9px; color:#ff9ba3;">🔒 Ch.${spec.biome === 'autumn' || spec.biome === 'graveyard' ? 2 : spec.biome === 'winter' ? 3 : 4} (${formatCompactNumber(cost)}g)</span>`
-                    : adj
-                      ? `<button class="hud-btn ${canBuy ? 'gold' : ''}" ${canBuy ? '' : 'disabled'} data-buy-island="${gx},${gy}" style="padding:1px 6px; font-size:10px;">Buy ${formatCompactNumber(cost)}g</button>`
-                      : `<span style="font-size:9px; color:#b8a088;">Locked (${formatCompactNumber(cost)}g)</span>`
-              }
-              ${isCurrentRegion ? `<span class="map-you-badge" style="text-shadow: none !important;">YOU</span>` : ''}
-            </div>
-          </div>
-        `;
-      }
-    }
-    gridHtml += `</div>`;
-    return `
-      <div style="display:grid; grid-template-columns:1fr 240px; gap:10px; height:100%; min-height:0;">
-        <div style="display:flex; flex-direction:column; gap:6px; height:100%; min-height:0;">
-          <div class="hud-panel-inset" style="padding:4px 8px; display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:6px; font-size:10px; color:#f2d9b1; flex-shrink:0;">
-            <span>🏠 Townsfolk &nbsp;•&nbsp; 🛒 Traveling Merchant &nbsp;•&nbsp; 🧭 Vagabond &nbsp;•&nbsp; <strong style="color:#ffe066;">!</strong>/<strong style="color:#ffe066;">?</strong> Quest</span>
-          </div>
-          <div style="flex:1; min-height:0;">${gridHtml}</div>
-        </div>
-        <div class="hud-panel-inset" style="padding:10px; display:flex; flex-direction:column; gap:8px; font-size:11px;">
-          <div style="font-size:13px; font-weight:800; color:#ffe596;">Archipelago Map</div>
-          <div style="padding:5px 7px; background:rgba(255,224,102,0.14); border:1px solid #ffe066; border-radius:4px; font-size:10px; color:#fff6e5;">
-            <div><strong style="color:#ffe066;">📍 You Are Here:</strong></div>
-            <div style="font-weight:800; margin-top:1px;">${curSpec?.name ?? 'Unknown'} (${curGx + 1}, ${curGy + 1})</div>
-          </div>
-          <div style="display:flex; align-items:center; gap:6px;">
-            <span>Owned: <strong>${gameState.ownedIslands.size}/${ISLANDS.length}</strong></span>
-            <span>•</span>
-            <img src="assets/sprout_ui/vitals/coin_sm_1.png" class="px-icon" style="width:13px; height:13px;" />
-            <strong style="color:#ffd95a;">${formatCompactNumber(gameState.coins)}g</strong>
-          </div>
-          <div style="border-top:1px solid rgba(255,255,255,0.15); padding-top:6px; font-size:10px; color:#f2d9b1; line-height:1.4;">
-            <div><strong style="color:#ffe066;">Expansion:</strong> Buy islands adjacent to your territory.</div>
-            <div style="margin-top:4px;"><strong style="color:#8ef5a7;">Story Chapters:</strong></div>
-            <div>• Ch.2: Autumn &amp; Graveyard</div>
-            <div>• Ch.3: Winter Frontier</div>
-            <div>• Ch.4: Infernal Rim</div>
-          </div>
-        </div>
-      </div>
-    `;
+    const world = this.callbacks.getWorldDebugStats?.();
+    const origin = 2.5 * ISLAND_CELL_TILES * TILE_PX;
+    const gx = Math.floor((world?.playerTx ?? (gameState.playerPos?.x ?? origin) / TILE_PX) / ISLAND_CELL_TILES);
+    const gy = Math.floor((world?.playerTy ?? (gameState.playerPos?.y ?? origin) / TILE_PX) / ISLAND_CELL_TILES);
+    const here = `${gx},${gy}`;
+    const selectedKey = this.atlasSelection ?? gameState.mapPin ?? here;
+    const selected = ISLANDS.find((island) => `${island.gx},${island.gy}` === selectedKey) ?? getIslandAt(2, 2)!;
+    const markers = groupNpcMarkersByIsland(this.callbacks.getMapNpcMarkers?.() ?? []);
+    const tiles = ISLANDS.map((island) => {
+      const key = `${island.gx},${island.gy}`;
+      const owned = gameState.ownedIslands.has(key);
+      const pinned = gameState.mapPin === key;
+      const chart = chartIsland(island);
+      const coord = String.fromCharCode(65 + island.gx) + (island.gy + 1);
+      return `<button class="atlas-isle ${owned ? 'owned' : ''}" data-island="${key}" aria-pressed="${selected === island}" aria-label="${coord} ${island.name}">
+        <span class="atlas-coord">${coord}</span>
+        <span class="atlas-status">${here === key ? 'YOU' : pinned ? 'PIN' : owned ? '✓' : ''}</span>
+        ${chart ? `<img class="atlas-land" alt="" src="${chart}">` : ''}
+        <span class="atlas-name">${island.name}</span>
+        ${owned ? buildMapIslandNpcPinsHtml(markers.get(key) ?? []) : ''}
+      </button>`;
+    }).join('');
+    return `<section class="atlas"><header class="field-mast"><div><small class="field-kicker">Day ${gameState.worldClock.dayNumber} · Chapter ${gameState.getStoryChapter()}</small>
+      <h2>Island atlas</h2></div><div class="field-wallet">${gameState.ownedIslands.size} / ${ISLANDS.length} claimed · ${formatCompactNumber(gameState.coins)} gold</div></header>
+      <div class="atlas-layout"><div class="atlas-grid">${tiles}</div>${renderIslandDetail(selected, here)}</div>
+      <footer>🏠 Townsfolk &nbsp;·&nbsp; 🛒 Traveling Merchant &nbsp;·&nbsp; 🧭 Vagabond &nbsp;·&nbsp; ! Quest available &nbsp;·&nbsp; ? Ready to turn in</footer>
+    </section>`;
   }
 
   private renderQuestsTab(): string {
+    if (gameState.tutorialCompleted && this.journalPage !== 'quests') return renderExpeditionBoard(this.journalPage);
     const activeIds = Object.keys(gameState.activeQuests);
     const activeHtml = activeIds.length
       ? activeIds
@@ -3886,6 +3848,7 @@ export class HudController {
 
     return `
       <div style="display:flex; flex-direction:column; gap:8px; height:100%; min-height:0;">
+        ${gameState.tutorialCompleted ? renderJournalTabs('quests') : ''}
         ${storyBannerHtml}
         <div style="flex:1; min-height:0; display:grid; grid-template-columns:1.35fr 1fr; gap:10px;">
           <div class="sl-scroll" style="overflow-y:auto; display:flex; flex-direction:column; gap:6px;">
@@ -4357,6 +4320,42 @@ export class HudController {
   }
 
   private bindModalEvents(): void {
+    this.modalLayer.querySelectorAll<HTMLElement>('[data-journal]').forEach((el) => {
+      el.onclick = () => {
+        this.journalPage = el.dataset.journal as JournalPage;
+        SFX.playUiClick();
+        this.renderModal();
+      };
+    });
+    this.modalLayer.querySelectorAll<HTMLElement>('[data-curio-item]').forEach((el) => {
+      el.onclick = () => {
+        if (gameState.claimCurioItem(el.dataset.curioItem!)) SFX.playCraft();
+      };
+    });
+    this.modalLayer.querySelectorAll<HTMLElement>('[data-follow-curio]').forEach((el) => {
+      el.onclick = () => gameState.followCurio(el.dataset.followCurio!);
+    });
+    this.modalLayer.querySelectorAll<HTMLElement>('[data-accept]').forEach((el) => {
+      el.onclick = () => {
+        if (gameState.acceptCommission(el.dataset.accept!)) SFX.playUiClick();
+      };
+    });
+    const collect = this.modalLayer.querySelector<HTMLElement>('[data-collect]');
+    if (collect) collect.onclick = () => {
+      if (gameState.collectCommission()) SFX.playCraft();
+    };
+    const release = this.modalLayer.querySelector<HTMLElement>('[data-release]');
+    if (release) release.onclick = () => gameState.releaseCommission();
+    this.modalLayer.querySelectorAll<HTMLElement>('[data-relic]').forEach((el) => {
+      el.onclick = () => {
+        if (gameState.claimDungeonRelic(el.dataset.relic!)) SFX.playCraft();
+      };
+    });
+    this.modalLayer.querySelectorAll<HTMLElement>('[data-kit]').forEach((el) => {
+      el.onclick = () => {
+        if (gameState.upgradeFieldKit(el.dataset.kit as KitId)) SFX.playCraft();
+      };
+    });
     const backdrop = this.modalLayer.querySelector<HTMLElement>('[data-action="close-backdrop"]');
     if (backdrop) {
       backdrop.onclick = () => this.closeModal();
@@ -4365,6 +4364,10 @@ export class HudController {
     if (closeBtn) {
       closeBtn.onclick = () => this.closeModal();
     }
+    const pageSelect = this.modalLayer.querySelector<HTMLSelectElement>('.ledger-page-select');
+    if (pageSelect) pageSelect.onchange = () => {
+      this.modalLayer.querySelector<HTMLButtonElement>(`[data-tab="${pageSelect.value}"]`)?.click();
+    };
     this.modalLayer.querySelectorAll<HTMLElement>('[data-tab]').forEach((el) => {
       el.onclick = () => {
         const tab = el.dataset.tab as HudModal;
@@ -4871,6 +4874,21 @@ export class HudController {
         this.callbacks.onBuyIsland(gx, gy);
       };
     });
+
+    this.modalLayer.querySelectorAll<HTMLElement>('[data-island]').forEach((el) => {
+      el.onclick = () => {
+        this.atlasSelection = el.dataset.island!;
+        SFX.playHotbarSelect();
+        this.renderModal();
+      };
+    });
+    const pin = this.modalLayer.querySelector<HTMLElement>('[data-pin-island]');
+    if (pin) pin.onclick = () => {
+      const key = pin.dataset.pinIsland!;
+      gameState.mapPin = gameState.mapPin === key ? null : key;
+      SFX.playUiClick();
+      gameState.emit();
+    };
 
     const volSlider = this.modalLayer.querySelector<HTMLInputElement>('#hud-vol-slider');
     if (volSlider) {

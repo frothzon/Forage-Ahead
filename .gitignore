@@ -3,3 +3,9 @@ dist/
 public/assets/
 .DS_Store
 qa-artifacts/
+
+# Built downloads are attached to GitHub Releases.
+/release/forage-ahead-itch-kit.zip
+/release/itch-kit/*.zip
+/release/itch-kit/*.tar.gz
+/release/**/*.partial
