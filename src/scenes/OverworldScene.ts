@@ -422,6 +422,8 @@ export class OverworldScene extends Phaser.Scene {
   private shoreSplashTimerMs = 0;
   private nearEnemyCooldownMs = 0;
   private lighthouseAngle = 0;
+  private roofsSettled = true;
+  private lastTimeLabelKey = '';
 
   private nodes: ResourceNode[] = [];
   private nodesByTile = new Map<number, ResourceNode[]>();
@@ -7188,55 +7190,63 @@ export class OverworldScene extends Phaser.Scene {
       },
     );
     // Per-building Roof Fade: run before updateLighting() and cull invisible roofs from WebGL
-    this.houseGroupRoofAlpha.clear();
     if (this.houseRoofSprites.size > 0) {
       this.activeHouseGroupId = this.isPlayerInsideHouseGroup(this.player.x, this.player.y);
-      const step = Math.min(1, dt / 160);
-      for (const [k, spr] of this.houseRoofSprites) {
-        const gid = this.houseRoofGroup.get(k) ?? 0;
-        const targetAlpha = this.activeHouseGroupId > 0 && gid === this.activeHouseGroupId ? 0 : 1.0;
-        const underlay = this.houseRoofUnderlaySprites.get(k);
-        if (Math.abs(spr.alpha - targetAlpha) < 0.01) {
-          spr.setAlpha(targetAlpha);
-          spr.setVisible(targetAlpha > 0.01);
-          if (underlay) {
-            underlay.setAlpha(targetAlpha);
-            underlay.setVisible(targetAlpha > 0.01);
+      if (this.activeHouseGroupId > 0 || !this.roofsSettled) {
+        this.houseGroupRoofAlpha.clear();
+        const step = Math.min(1, dt / 160);
+        let allSettledOutside = this.activeHouseGroupId === 0;
+        for (const [k, spr] of this.houseRoofSprites) {
+          const gid = this.houseRoofGroup.get(k) ?? 0;
+          const targetAlpha = this.activeHouseGroupId > 0 && gid === this.activeHouseGroupId ? 0 : 1.0;
+          const underlay = this.houseRoofUnderlaySprites.get(k);
+          if (Math.abs(spr.alpha - targetAlpha) < 0.01) {
+            spr.setAlpha(targetAlpha);
+            spr.setVisible(targetAlpha > 0.01);
+            if (underlay) {
+              underlay.setAlpha(targetAlpha);
+              underlay.setVisible(targetAlpha > 0.01);
+            }
+            this.houseGroupRoofAlpha.set(gid, targetAlpha);
+          } else {
+            allSettledOutside = false;
+            if (!spr.visible && targetAlpha > 0.01) spr.setVisible(true);
+            if (underlay && !underlay.visible && targetAlpha > 0.01) underlay.setVisible(true);
+            const nextAlpha = Phaser.Math.Linear(spr.alpha, targetAlpha, step);
+            spr.setAlpha(nextAlpha);
+            if (underlay) underlay.setAlpha(nextAlpha);
+            this.houseGroupRoofAlpha.set(gid, nextAlpha);
           }
-          this.houseGroupRoofAlpha.set(gid, targetAlpha);
-        } else {
-          if (!spr.visible && targetAlpha > 0.01) spr.setVisible(true);
-          if (underlay && !underlay.visible && targetAlpha > 0.01) underlay.setVisible(true);
-          const nextAlpha = Phaser.Math.Linear(spr.alpha, targetAlpha, step);
-          spr.setAlpha(nextAlpha);
-          if (underlay) underlay.setAlpha(nextAlpha);
-          this.houseGroupRoofAlpha.set(gid, nextAlpha);
         }
-      }
-      for (const [k, baseSpr] of this.houseRoofConcaveBaseSprites) {
-        const gid = this.houseRoofConcaveBaseGroup.get(k) ?? 0;
-        const targetAlpha = this.activeHouseGroupId > 0 && gid === this.activeHouseGroupId ? 0 : 1.0;
-        if (Math.abs(baseSpr.alpha - targetAlpha) < 0.01) {
-          baseSpr.setAlpha(targetAlpha);
-          baseSpr.setVisible(targetAlpha > 0.01);
-        } else {
-          if (!baseSpr.visible && targetAlpha > 0.01) baseSpr.setVisible(true);
-          baseSpr.setAlpha(Phaser.Math.Linear(baseSpr.alpha, targetAlpha, step));
+        for (const [k, baseSpr] of this.houseRoofConcaveBaseSprites) {
+          const gid = this.houseRoofConcaveBaseGroup.get(k) ?? 0;
+          const targetAlpha = this.activeHouseGroupId > 0 && gid === this.activeHouseGroupId ? 0 : 1.0;
+          if (Math.abs(baseSpr.alpha - targetAlpha) < 0.01) {
+            baseSpr.setAlpha(targetAlpha);
+            baseSpr.setVisible(targetAlpha > 0.01);
+          } else {
+            allSettledOutside = false;
+            if (!baseSpr.visible && targetAlpha > 0.01) baseSpr.setVisible(true);
+            baseSpr.setAlpha(Phaser.Math.Linear(baseSpr.alpha, targetAlpha, step));
+          }
         }
-      }
-      for (const [k, eaveSpr] of this.houseRoofEaveSprites) {
-        const gid = this.houseRoofEaveGroup.get(k) ?? 0;
-        const targetAlpha = this.activeHouseGroupId > 0 && gid === this.activeHouseGroupId ? 0 : 1.0;
-        if (Math.abs(eaveSpr.alpha - targetAlpha) < 0.01) {
-          eaveSpr.setAlpha(targetAlpha);
-          eaveSpr.setVisible(targetAlpha > 0.01);
-        } else {
-          if (!eaveSpr.visible && targetAlpha > 0.01) eaveSpr.setVisible(true);
-          eaveSpr.setAlpha(Phaser.Math.Linear(eaveSpr.alpha, targetAlpha, step));
+        for (const [k, eaveSpr] of this.houseRoofEaveSprites) {
+          const gid = this.houseRoofEaveGroup.get(k) ?? 0;
+          const targetAlpha = this.activeHouseGroupId > 0 && gid === this.activeHouseGroupId ? 0 : 1.0;
+          if (Math.abs(eaveSpr.alpha - targetAlpha) < 0.01) {
+            eaveSpr.setAlpha(targetAlpha);
+            eaveSpr.setVisible(targetAlpha > 0.01);
+          } else {
+            allSettledOutside = false;
+            if (!eaveSpr.visible && targetAlpha > 0.01) eaveSpr.setVisible(true);
+            eaveSpr.setAlpha(Phaser.Math.Linear(eaveSpr.alpha, targetAlpha, step));
+          }
         }
+        this.roofsSettled = allSettledOutside;
       }
     } else {
       this.activeHouseGroupId = 0;
+      this.roofsSettled = true;
     }
 
     // Seamless auto-open/close for house doors on approach & departure
@@ -7974,66 +7984,88 @@ export class OverworldScene extends Phaser.Scene {
     this.lighthouseAngle = (this.lighthouseAngle + dtMs * 0.0014) % (Math.PI * 2);
 
     const pointLights = this.pointLightsBuf;
-    pointLights.length = 0;
-    // Simple smooth circular light field fading outward around the player
-    pointLights.push({ x: this.player.x, y: this.player.y - 4, radius: 24, color: 0xffe4aa, intensity: 1.0 });
-    if (this.activeHouseGroupId > 0) {
-      pointLights.push({ x: this.player.x, y: this.player.y - 4, radius: 52, color: 0xffe4aa, intensity: 0.45 });
-    }
     const spotLights = this.spotLightsBuf;
-    spotLights.length = 0;
+    if (this.lighting.needsRedrawThisFrame()) {
+      pointLights.length = 0;
+      // Simple smooth circular light field fading outward around the player
+      pointLights.push({ x: this.player.x, y: this.player.y - 4, radius: 24, color: 0xffe4aa, intensity: 1.0 });
+      if (this.activeHouseGroupId > 0) {
+        pointLights.push({ x: this.player.x, y: this.player.y - 4, radius: 52, color: 0xffe4aa, intensity: 0.45 });
+      }
+      spotLights.length = 0;
 
-    for (const b of this.buildings) {
-      if (!b.active || !b.emitsLight) continue;
-      // Suppress indoor lights & aura circles when the building's roof is visible
-      const gid = this.houseGroupByTile.get(`${b.tx},${b.ty}`) ?? 0;
-      let visAlpha = 1;
-      if (gid > 0) {
-        const roofAlpha = this.houseGroupRoofAlpha.get(gid) ?? 1;
-        visAlpha = gid === this.activeHouseGroupId ? Math.max(0, 1 - roofAlpha) : 0;
-        b.setIndoorLightVisible(visAlpha);
-        if (visAlpha <= 0.02) continue;
-      } else {
-        b.setIndoorLightVisible(1);
+      for (const b of this.buildings) {
+        if (!b.active || !b.emitsLight) continue;
+        // Suppress indoor lights & aura circles when the building's roof is visible
+        const gid = this.houseGroupByTile.get(`${b.tx},${b.ty}`) ?? 0;
+        let visAlpha = 1;
+        if (gid > 0) {
+          const roofAlpha = this.houseGroupRoofAlpha.get(gid) ?? 1;
+          visAlpha = gid === this.activeHouseGroupId ? Math.max(0, 1 - roofAlpha) : 0;
+          b.setIndoorLightVisible(visAlpha);
+          if (visAlpha <= 0.02) continue;
+        } else {
+          b.setIndoorLightVisible(1);
+        }
+
+        if (b.structureType === 'bonfire') {
+          pointLights.push({ x: b.x, y: b.y, radius: 56, color: 0xff8c3b, intensity: 1 * visAlpha, flicker: true });
+        } else if (b.structureType === 'furnace' || b.structureType === 'infernal_forge') {
+          pointLights.push({ x: b.x, y: b.y, radius: 24, color: 0xff5f2e, intensity: 0.95 * visAlpha, flicker: true });
+        } else if (b.structureType === 'frost_kiln') {
+          pointLights.push({ x: b.x, y: b.y, radius: 22, color: 0x7ce8ff, intensity: 0.9 * visAlpha, flicker: true });
+        } else if (b.structureType === 'mining_rod') {
+          pointLights.push({ x: b.x, y: b.y - 6, radius: 20, color: 0x5be6ff, intensity: 0.9 * visAlpha, dayVisible: true });
+        } else if (b.structureType === 'furniture_lamp') {
+          pointLights.push({ x: b.x, y: b.y - 4, radius: 24, color: 0xffe08a, intensity: 0.85 * visAlpha, flicker: true });
+        } else if (b.structureType === 'lighthouse') {
+          const beaconY = b.y - 11;
+          pointLights.push({ x: b.x, y: beaconY, radius: 28, color: 0xfff08a, intensity: 0.95, flicker: true });
+          spotLights.push({
+            x: b.x,
+            y: beaconY,
+            angle: this.lighthouseAngle,
+            length: 155,
+            width: 76,
+            color: 0xfff3a8,
+            intensity: 1,
+          });
+        }
       }
 
-      if (b.structureType === 'bonfire') {
-        pointLights.push({ x: b.x, y: b.y, radius: 56, color: 0xff8c3b, intensity: 1 * visAlpha, flicker: true });
-      } else if (b.structureType === 'furnace' || b.structureType === 'infernal_forge') {
-        pointLights.push({ x: b.x, y: b.y, radius: 24, color: 0xff5f2e, intensity: 0.95 * visAlpha, flicker: true });
-      } else if (b.structureType === 'frost_kiln') {
-        pointLights.push({ x: b.x, y: b.y, radius: 22, color: 0x7ce8ff, intensity: 0.9 * visAlpha, flicker: true });
-      } else if (b.structureType === 'mining_rod') {
-        pointLights.push({ x: b.x, y: b.y - 6, radius: 20, color: 0x5be6ff, intensity: 0.9 * visAlpha, dayVisible: true });
-      } else if (b.structureType === 'furniture_lamp') {
-        pointLights.push({ x: b.x, y: b.y - 4, radius: 24, color: 0xffe08a, intensity: 0.85 * visAlpha, flicker: true });
-      } else if (b.structureType === 'lighthouse') {
-        const beaconY = b.y - 11;
-        pointLights.push({ x: b.x, y: beaconY, radius: 28, color: 0xfff08a, intensity: 0.95, flicker: true });
-        spotLights.push({
-          x: b.x,
-          y: beaconY,
-          angle: this.lighthouseAngle,
-          length: 155,
-          width: 76,
-          color: 0xfff3a8,
-          intensity: 1,
+      for (const n of this.nodes) {
+        if (!n.active || !this.isNearCamera(n.x, n.y, 120)) continue;
+        if (n.kind === 'crystal_vein') {
+          pointLights.push({ x: n.x, y: n.y, radius: 15, color: 0x6ce5ff, intensity: 0.8, dayVisible: true });
+        } else if (n.kind === 'obsidian_vein') {
+          pointLights.push({ x: n.x, y: n.y, radius: 15, color: 0xb86bff, intensity: 0.8, dayVisible: true });
+        }
+      }
+
+      for (const dp of this.dungeonPortals) {
+        if (!dp.sprite.visible) continue;
+        pointLights.push({ x: dp.x, y: dp.y, radius: 20, color: 0xa275ff, intensity: 0.9, dayVisible: true });
+      }
+
+      for (const p of this.projectiles) {
+        if (!p.fromPlayer || p.kind === 'arrow' || p.kind === 'enemy' || !p.sprite.active) continue;
+        const color = ROD_LIGHT_COLORS[p.kind as string];
+        if (color === undefined) continue;
+        pointLights.push({
+          x: p.sprite.x,
+          y: p.sprite.y,
+          radius: (p.kind as string) === 'fire' ? 58 : 48,
+          color,
+          intensity: 0.85,
         });
       }
-    }
 
-    for (const n of this.nodes) {
-      if (!n.active || !this.isNearCamera(n.x, n.y, 120)) continue;
-      if (n.kind === 'crystal_vein') {
-        pointLights.push({ x: n.x, y: n.y, radius: 15, color: 0x6ce5ff, intensity: 0.8, dayVisible: true });
-      } else if (n.kind === 'obsidian_vein') {
-        pointLights.push({ x: n.x, y: n.y, radius: 15, color: 0xb86bff, intensity: 0.8, dayVisible: true });
+      const transientLights = this.transientLightsBuf;
+      transientLights.length = 0;
+      sampleTransientLights(this, dtMs, transientLights);
+      for (const tl of transientLights) {
+        pointLights.push(tl);
       }
-    }
-
-    for (const dp of this.dungeonPortals) {
-      if (!dp.sprite.visible) continue;
-      pointLights.push({ x: dp.x, y: dp.y, radius: 20, color: 0xa275ff, intensity: 0.9, dayVisible: true });
     }
 
     // Animate & camera-cull drifting fog clouds over unpurchased islands
@@ -8055,26 +8087,6 @@ export class OverworldScene extends Phaser.Scene {
       }
     }
 
-    for (const p of this.projectiles) {
-      if (!p.fromPlayer || p.kind === 'arrow' || p.kind === 'enemy' || !p.sprite.active) continue;
-      const color = ROD_LIGHT_COLORS[p.kind as string];
-      if (color === undefined) continue;
-      pointLights.push({
-        x: p.sprite.x,
-        y: p.sprite.y,
-        radius: (p.kind as string) === 'fire' ? 58 : 48,
-        color,
-        intensity: 0.85,
-      });
-    }
-
-    const transientLights = this.transientLightsBuf;
-    transientLights.length = 0;
-    sampleTransientLights(this, dtMs, transientLights);
-    for (const tl of transientLights) {
-      pointLights.push(tl);
-    }
-
     const clockDtMs = shouldPauseWorldClock(dialogueBox.isActive(), merchantShopModal.isActive())
       ? 0
       : dtMs;
@@ -8089,9 +8101,12 @@ export class OverworldScene extends Phaser.Scene {
       gameState.advanceMarketDay(this.lighting.dayNumber);
     }
     const phase = this.lighting.getPhaseLabel();
-    this.hud.setTimeLabel(
-      `Day ${this.lighting.dayNumber} • ${phase.label} ${phase.clockStr} • ${this.weather.getStatusLabel()}`,
-    );
+    const statusLabel = this.weather.getStatusLabel();
+    const timeKey = `${this.lighting.dayNumber}|${phase.clockStr}|${statusLabel}`;
+    if (timeKey !== this.lastTimeLabelKey) {
+      this.lastTimeLabelKey = timeKey;
+      this.hud.setTimeLabel(`Day ${this.lighting.dayNumber} • ${phase.label} ${phase.clockStr} • ${statusLabel}`);
+    }
   }
 
   private detonateBomb(bx: number, by: number, spec: BombSpec = getBombSpec('bomb')): void {

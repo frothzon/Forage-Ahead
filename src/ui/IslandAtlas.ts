@@ -49,19 +49,19 @@ export function renderIslandDetail(spec: IslandSpec, current: string): string {
   const cost = gameState.getIslandCost(spec.gx, spec.gy);
   const pin = gameState.mapPin === key;
   const survey = SURVEY_REGIONS[spec.biome];
-  return `<aside class="atlas-detail sl-scroll"><small>Island ${String.fromCharCode(65 + spec.gx)}${spec.gy + 1} · Power ${getIslandRecommendedLevel(spec)}</small>
-    <h3>${spec.name}</h3><p>${key === current ? 'Current island' : owned ? 'Claimed territory' : 'Unclaimed territory'} · ${spec.biome}</p>
-    <button class="field-cta" data-pin-island="${key}">${pin ? 'Remove map pin' : 'Pin on minimap'}</button>
-    ${owned ? '' : `<button class="field-cta" data-buy-island="${key}" ${reason || !adjacent || gameState.coins < cost ? 'disabled' : ''}>Claim · ${cost} gold</button>
+  return `<aside class="hud-dock-light atlas-detail sl-scroll"><small>Island ${String.fromCharCode(65 + spec.gx)}${spec.gy + 1} - Power ${getIslandRecommendedLevel(spec)}</small>
+    <h3>${spec.name}</h3><p>${key === current ? 'Current island' : owned ? 'Claimed territory' : 'Unclaimed territory'} - ${spec.biome}</p>
+    <button class="hud-btn ${pin ? 'tan' : 'primary'} field-cta" data-pin-island="${key}">${pin ? 'Remove map pin' : 'Pin on minimap'}</button>
+    ${owned ? '' : `<button class="hud-btn gold field-cta" data-buy-island="${key}" ${reason || !adjacent || gameState.coins < cost ? 'disabled' : ''}>Claim - ${cost} gold</button>
     <p>${reason ?? (!adjacent ? 'Claim a neighboring island first.' : gameState.coins < cost ? `Earn ${cost - gameState.coins} more gold.` : 'Claim the island, then build wooden bridges across open water.')}</p>`}
     <h4>Field survey</h4><strong>${survey.name}</strong>
     <ul>${survey.specimens.map((kind) => {
       const found = gameState.survey.has(surveyKey(spec.biome, kind));
-      return `<li class="${found ? 'found' : ''}">${found ? '✓' : '○'} ${SPECIMEN_NAME[kind]}</li>`;
+      return `<li class="${found ? 'found' : ''}">${found ? '<img src="assets/sprout_ui/marks/check_sm_dark_normal.png" class="px-icon" style="width:11px;height:11px;vertical-align:-1px;margin-right:3px;" alt="" />' : '- '}${SPECIMEN_NAME[kind]}</li>`;
     }).join('')}</ul><p>Harvest all three specimens in this biome to earn a guild seal.</p>
     <h4>Island curios</h4><p>${CURIOS.filter((c) => c.biome === spec.biome && gameState.expedition.curios[c.id] === 2).length} of 2 recovered in this biome. Find the clues in your expedition journal.</p>
-    <h4>Wildlife</h4><p>${spec.monsterPool.join(' · ')}</p>
+    <h4>Wildlife</h4><p>${spec.monsterPool.join(' - ')}</p>
     ${spec.npc ? `<h4>Resident</h4><p>${spec.npc.name}</p>` : ''}
-    ${spec.dungeonId ? `<h4>Dungeon</h4><p>${spec.dungeonId.replaceAll('_', ' ')} · ${gameState.clearedDungeons.has(spec.dungeonId) ? 'Cleared' : 'Uncleared'}</p>` : ''}
+    ${spec.dungeonId ? `<h4>Dungeon</h4><p>${spec.dungeonId.replaceAll('_', ' ')} - ${gameState.clearedDungeons.has(spec.dungeonId) ? 'Cleared' : 'Uncleared'}</p>` : ''}
     </aside>`;
 }

@@ -288,6 +288,29 @@ export class LightingSystem {
     return { color: NIGHT, nightFactor: 1 };
   }
 
+  public needsRedrawThisFrame(): boolean {
+    if (!this.dynamicLightingEnabled) return false;
+    const cam = this.scene.cameras.main;
+    const vw = Math.max(320, this.scene.scale.width);
+    const vh = Math.max(200, this.scene.scale.height);
+    const pad = LightingSystem.EDGE_PAD;
+    const rtScale = LightingSystem.RT_SCALE;
+    const rtW = Math.ceil((vw + pad * 2) * rtScale);
+    const rtH = Math.ceil((vh + pad * 2) * rtScale);
+    if (this.lightmap.width !== rtW || this.lightmap.height !== rtH) return true;
+    if (this.forceRedraw) return true;
+    const now = this.scene.time.now;
+    if (now - this.lastRenderTime >= LightingSystem.LIGHT_REDRAW_INTERVAL_MS) return true;
+    if (cam.zoom !== this.lastRenderZoom) return true;
+    const viewW = vw / cam.zoom;
+    const viewH = vh / cam.zoom;
+    const viewX = cam.scrollX + (vw - viewW) * 0.5;
+    const viewY = cam.scrollY + (vh - viewH) * 0.5;
+    const scrollDx = this.lastRenderViewX - viewX;
+    const scrollDy = this.lastRenderViewY - viewY;
+    return Math.abs(scrollDx * cam.zoom) > pad * 0.75 || Math.abs(scrollDy * cam.zoom) > pad * 0.75;
+  }
+
   /**
    * Advances time-of-day. Returns `true` if a new day started.
    */

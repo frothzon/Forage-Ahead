@@ -54,6 +54,22 @@ import {
 } from '../data/bestiary';
 import { QUESTS, getQuestById } from '../data/quests';
 import { RECIPES, type CraftingStation, type RecipeDef } from '../data/recipes';
+import {
+  BUILD_SUBCATEGORY_LABELS,
+  HAND_SUBCATEGORY_LABELS,
+  getBuildSubCategory,
+  getHandSubCategory,
+  getRecipeUnlockLevel,
+  getRecommendedCraftStep,
+  getVisibleCraftingStations,
+  isAdvancedBuildTabVisible,
+  isBuildRecipeRevealed,
+  isHandRecipeRevealed,
+  isRecipeUnlockedByLevel,
+  type BuildSubCategory,
+  type CraftOnboardingContext,
+  type HandSubCategory,
+} from '../data/craftOnboarding';
 import { PILLAR_META, SKILLS, getSkillsForClass, type SkillPillar } from '../data/skills';
 import { getFamiliarSpecForClass } from '../data/familiars';
 import { getReforgeCoinCost } from '../data/economy';
@@ -413,6 +429,12 @@ export class HudController {
   private lastMenuTab: Exclude<HudModal, 'none'> = 'inventory';
   public activeStationTab: CraftingStation = 'build';
   public activeStationId: string | null = null;
+  private craftBuildCategory: BuildSubCategory = 'essentials';
+  private craftHandCategory: HandSubCategory = 'gear';
+  private craftShowAll = false;
+  private craftShowLocked = false;
+  private craftHighlightRecipeId: string | null = null;
+  private craftHighlightTimer?: number;
   private selectedInspect: SelectedInspection = null;
   private moveSourceBagIdx: number | null = null;
   private dragPayload: DragPayload | null = null;
@@ -530,7 +552,7 @@ export class HudController {
     const parentRect = this.root.parentElement?.getBoundingClientRect();
     const vw = Math.max(320, parentRect?.width || window.innerWidth);
     const vh = Math.max(200, parentRect?.height || window.innerHeight);
-    const portraitJournal = vw < 650 && vh > vw && (this.activeModal === 'quests' || this.activeModal === 'map');
+    const portraitJournal = vw < 650 && vh > vw && (this.activeModal === 'quests' || this.activeModal === 'map' || this.activeModal === 'bestiary');
     this.root.dataset.portraitJournal = String(portraitJournal);
     const scale = !portraitJournal && (vw < 1150 || vh < 540) ? Math.min(1, vw / 1150, vh / 540) : 1;
     this.hudScale = scale;
@@ -741,6 +763,10 @@ export class HudController {
     if (this.toastTimer) {
       window.clearTimeout(this.toastTimer);
       this.toastTimer = undefined;
+    }
+    if (this.craftHighlightTimer) {
+      window.clearTimeout(this.craftHighlightTimer);
+      this.craftHighlightTimer = undefined;
     }
     dialogueBox.close(false);
     revealSequence.forceClose();
@@ -1936,6 +1962,9 @@ export class HudController {
         flex: 1;
         min-height: 0;
         color: #3b2316;
+        touch-action: pan-y;
+        -webkit-overflow-scrolling: touch;
+        overscroll-behavior: contain;
       }
       .diablo-layout {
         display: grid;
@@ -2195,6 +2224,9 @@ export class HudController {
         overflow-y: auto;
         overflow-x: hidden;
         min-height: 0;
+        touch-action: pan-y;
+        -webkit-overflow-scrolling: touch;
+        overscroll-behavior: contain;
       }
       .bestiary-entry-row {
         display: flex;
@@ -2224,6 +2256,44 @@ export class HudController {
         text-shadow: none !important;
         flex-shrink: 0;
       }
+      .recipe-new-card {
+        box-shadow: 0 0 0 2px #ffe066, 0 0 10px rgba(255, 224, 102, 0.55);
+        cursor: url('assets/sprout_ui/cursors/cursor_catpaw_pointing_2x.png') 8 4, pointer;
+      }
+      @keyframes recipeJumpPulse {
+        0% { box-shadow: 0 0 0 3px #ffe066, 0 0 18px rgba(255, 224, 102, 0.95); transform: scale(1.02); }
+        50% { box-shadow: 0 0 0 3px #fff6e5, 0 0 14px rgba(255, 224, 102, 0.75); transform: scale(1); }
+        100% { box-shadow: 0 0 0 2px #ffe066, 0 0 8px rgba(255, 224, 102, 0.45); transform: scale(1); }
+      }
+      .recipe-jump-highlight {
+        animation: recipeJumpPulse 650ms ease-out 2;
+        box-shadow: 0 0 0 2px #ffe066, 0 0 12px rgba(255, 224, 102, 0.7);
+      }
+      .recipe-new-banner {
+        background: linear-gradient(180deg, #ffe066 0%, #f59f1f 100%);
+        color: #3b2316;
+        border: 1.5px solid #3b2316;
+        border-radius: 4px;
+        padding: 1px 6px;
+        font-size: 9px;
+        font-weight: 900;
+        letter-spacing: 0.4px;
+        text-transform: uppercase;
+        text-align: center;
+        text-shadow: none !important;
+        align-self: flex-start;
+      }
+      .recipe-tab-dot {
+        display: inline-block;
+        width: 7px;
+        height: 7px;
+        border-radius: 999px;
+        background: #ffe066;
+        border: 1px solid #3b2316;
+        margin-left: 4px;
+        vertical-align: middle;
+        box-shadow: 0 0 4px rgba(255, 224, 102, 0.85);
+      }
       .bestiary-detail-pane {
         padding: 12px 14px;
         overflow-y: auto;
@@ -2232,6 +2302,9 @@ export class HudController {
         display: flex;
         flex-direction: column;
         gap: 10px;
+        touch-action: pan-y;
+        -webkit-overflow-scrolling: touch;
+        overscroll-behavior: contain;
       }
       .bestiary-parchment-box {
         background: rgba(92, 58, 36, 0.11);
@@ -2255,7 +2328,7 @@ export class HudController {
         padding: 24px;
         gap: 10px;
       }
-      @media (max-width: 820px), (max-height: 500px) {
+      @media (max-width: 650px) and (orientation: portrait) {
         .bestiary-layout {
           grid-template-columns: minmax(0, 1fr);
           grid-template-rows: minmax(140px, 185px) minmax(0, 1fr);
@@ -2349,7 +2422,7 @@ export class HudController {
     const updates: Array<{ el: HTMLElement; shadow: string }> = [];
     for (let idx = 0; idx < els.length; idx++) {
       const el = els[idx];
-      if (el.closest(skipSelector) || el.style.textShadow) continue;
+      if (el.dataset.slOutlined === '1' || el.closest(skipSelector) || el.style.textShadow) continue;
       let hasText = false;
       for (let i = 0; i < el.childNodes.length; i++) {
         const n = el.childNodes[i];
@@ -2372,7 +2445,9 @@ export class HudController {
       });
     }
     for (let i = 0; i < updates.length; i++) {
-      updates[i].el.style.textShadow = updates[i].shadow;
+      const { el, shadow } = updates[i];
+      el.style.textShadow = shadow;
+      el.dataset.slOutlined = '1';
     }
   }
 
@@ -2385,7 +2460,6 @@ export class HudController {
     this.renderBanners();
     this.renderModal();
     this.renderHotbar();
-    this.applyMobileTextOutlines(this.root);
     const modalOpen = this.activeModal !== 'none';
     const hideChrome = modalOpen || this.promoChromeHidden;
     if (this.chromeLayer) this.chromeLayer.style.display = hideChrome ? 'none' : 'block';
@@ -2501,9 +2575,10 @@ export class HudController {
           trackerEl.style.display = 'block';
           trackerEl.style.top = `${Math.max(52, navBottom / this.hudScale + 6)}px`;
           const head = curio ? CURIO_BIOMES[curio.biome] + ' curio' : contract?.order.title ?? 'Expedition journal';
-          const sub = curio ? curio.clues[curioStage] : contract ? (contract.ready ? 'Collect your reward' : `${contract.order.action} · ${contract.count}/${contract.order.goal}`) : 'Choose today’s contract';
+          const sub = curio ? curio.clues[curioStage] : contract ? (contract.ready ? 'Collect your reward' : `${contract.order.action} - ${contract.count}/${contract.order.goal}`) : "Choose today's contract";
           trackerEl.innerHTML = `<div class="field-tracker"><img alt="" src="assets/${curio ? 'ui_icons/' + curio.icon : 'hud_icons/' + (contract?.order.icon ?? 'compass')}.png"><div><strong>${head}</strong><span>${sub}</span></div></div>`;
           this.feedLayer.style.top = `${trackerEl.getBoundingClientRect().bottom / this.hudScale + 8}px`;
+          this.applyMobileTextOutlines(trackerEl);
         } else if (!tracked) {
           trackerEl.style.display = 'none';
           this.feedLayer.style.top = `${Math.max(54, navBottom + 8)}px`;
@@ -2707,6 +2782,7 @@ export class HudController {
       });
       this.bindTouchControls();
       this.chromeBuilt = true;
+      this.applyMobileTextOutlines(this.chromeLayer);
     }
 
     this.updateVitalsInPlace();
@@ -2717,7 +2793,9 @@ export class HudController {
     this.chromeLayer.querySelectorAll<HTMLElement>('[data-nav]').forEach((el) => {
       const nav = el.dataset.nav as HudModal;
       el.classList.toggle('gold', this.activeModal === nav);
-      if (nav === 'skills') {
+      if (nav === 'craft') {
+        this.attachAlertBadge(el, gameState.hasAlertForButton('craft') || gameState.hasNewRecipes());
+      } else if (nav === 'skills') {
         el.classList.toggle('primary', this.activeModal !== 'skills' && gameState.skillPoints > 0);
         el.textContent = `${fmtKeySuffix('Skills', 'K')}${gameState.skillPoints > 0 ? ` (${gameState.skillPoints})` : ''}`;
       } else if (nav === 'map') {
@@ -2732,7 +2810,10 @@ export class HudController {
         gameState.tutorialCompleted || gameState.debugMode || gameState.unlockedMenuTabs.size > 0;
       menuBtn.style.display = anyTabUnlocked ? '' : 'none';
     }
-    this.attachAlertBadge(menuBtn, gameState.hasAlertForButton('menu') || gameState.hasAlertForButton('bestiary'));
+    this.attachAlertBadge(
+      menuBtn,
+      gameState.hasAlertForButton('menu') || gameState.hasAlertForButton('bestiary') || gameState.hasNewRecipes(),
+    );
     const minimapWrap = this.chromeLayer.querySelector<HTMLElement>('#hud-minimap-wrap');
     if (minimapWrap) {
       minimapWrap.style.display = gameState.isMenuTabUnlocked('map') ? '' : 'none';
@@ -2801,6 +2882,7 @@ export class HudController {
     }
 
     this.bannerLayer.innerHTML = html;
+    if (html) this.applyMobileTextOutlines(this.bannerLayer);
     const cancelBtn = this.bannerLayer.querySelector<HTMLElement>('[data-action="cancel-build"]');
     if (cancelBtn) {
       cancelBtn.onclick = () => {
@@ -2925,6 +3007,7 @@ export class HudController {
     }
     html += `</div>`;
     this.hotbarLayer.innerHTML = html;
+    this.applyMobileTextOutlines(this.hotbarLayer);
 
     // Sync touch ACT button icon with selected hotbar item
     const selId = gameState.hotbar[gameState.selectedHotbarIndex];
@@ -3075,9 +3158,10 @@ export class HudController {
     const activeCount = Object.keys(gameState.activeQuests).length;
     const discoveredCount = gameState.getDiscoveredBestiaryIds().length;
     const hasUnread = gameState.hasUnreadBestiaryEntries();
+    const hasNewRecipes = gameState.hasNewRecipes();
     const tabs: Array<{ id: HudModal; label: string }> = [
       { id: 'inventory' as const, label: `Character${showKeys ? ' [I]' : ''}` },
-      { id: 'craft' as const, label: `Craft${showKeys ? ' [Tab]' : ''}` },
+      { id: 'craft' as const, label: `Craft${showKeys ? ' [Tab]' : ''}${hasNewRecipes ? '<span class="recipe-tab-dot" title="New recipes unlocked"></span>' : ''}` },
       { id: 'skills' as const, label: `Skills${showKeys ? ' [K]' : ''}${gameState.skillPoints > 0 ? ` (+${gameState.skillPoints})` : ''}` },
       { id: 'quests' as const, label: `Journal${showKeys ? ' [Q]' : ''}${activeCount > 0 ? ` (${activeCount})` : ''}` },
       { id: 'map' as const, label: `Map${showKeys ? ' [M]' : ''} (${gameState.ownedIslands.size}/25)` },
@@ -3098,6 +3182,11 @@ export class HudController {
     else if (this.activeModal === 'bestiary') bodyHtml = this.renderBestiaryTab();
     else if (this.activeModal === 'progress') bodyHtml = this.renderProgressTab();
     else if (this.activeModal === 'settings') bodyHtml = renderSettingsPanelHtml(this.capturingControllerAction);
+
+    const prevBestiaryListScroll =
+      this.activeModal === 'bestiary'
+        ? (this.modalLayer.querySelector<HTMLElement>('.bestiary-list-pane')?.scrollTop ?? 0)
+        : 0;
 
     this.modalLayer.innerHTML = `
       <div class="modal-backdrop hud-interactive" data-action="close-backdrop">
@@ -3127,6 +3216,11 @@ export class HudController {
     `;
 
     this.bindModalEvents();
+    this.applyMobileTextOutlines(this.modalLayer);
+    if (this.activeModal === 'bestiary' && prevBestiaryListScroll > 0) {
+      const nextList = this.modalLayer.querySelector<HTMLElement>('.bestiary-list-pane');
+      if (nextList) nextList.scrollTop = prevBestiaryListScroll;
+    }
   }
 
   private renderDiabloInventory(): string {
@@ -3505,8 +3599,32 @@ export class HudController {
     );
   }
 
+  private getCraftOnboardingContext(nearby?: Set<CraftingStation>): CraftOnboardingContext {
+    const placedTypes = new Set<string>();
+    for (const b of gameState.buildings) {
+      placedTypes.add(b.type);
+    }
+    if (gameState.stats.structuresBuilt > 0 && placedTypes.size === 0) {
+      placedTypes.add('bridge');
+    }
+    if (nearby) {
+      for (const st of nearby) placedTypes.add(st);
+    }
+    return {
+      level: gameState.level,
+      storyChapter: gameState.getStoryChapter(),
+      placedTypes,
+      nearbyStations: nearby ?? new Set<CraftingStation>(),
+      inventory: gameState.inventory,
+      ownedIslandsCount: gameState.ownedIslands.size,
+      hasCraftedArmor: Boolean(gameState.equipment.armor) || (gameState.inventory.armor_leather ?? 0) > 0,
+      hasSkill: (skillId) => gameState.hasSkill(skillId),
+      unlockedBlueprints: gameState.unlockedBlueprints,
+    };
+  }
+
   private renderCraftTab(): string {
-    const tabs: Array<{ id: CraftingStation; label: string }> = [
+    const allTabs: Array<{ id: CraftingStation; label: string }> = [
       { id: 'build', label: 'Build' },
       { id: 'hand', label: 'Hand' },
       { id: 'furnace', label: 'Furnace' },
@@ -3519,6 +3637,11 @@ export class HudController {
     ];
     const isQueuedStation = this.isQueuedStation(this.activeStationTab);
     const nearby = this.callbacks.getNearbyStations?.();
+    const ctx = this.getCraftOnboardingContext(nearby);
+    const visibleIds = new Set(getVisibleCraftingStations(ctx, this.craftShowAll));
+    visibleIds.add(this.activeStationTab);
+    const tabs = allTabs.filter((t) => visibleIds.has(t.id));
+    const rec = getRecommendedCraftStep(ctx);
     const inRange = !isQueuedStation || !nearby || nearby.has(this.activeStationTab);
 
     const stations = isQueuedStation
@@ -3610,80 +3733,206 @@ export class HudController {
       }
     }
 
-    const list = RECIPES.filter((r) => r.station === this.activeStationTab);
+    let list = RECIPES.filter((r) => r.station === this.activeStationTab);
+    if (this.activeStationTab === 'build') {
+      if (!isAdvancedBuildTabVisible(ctx, this.craftShowAll) && this.craftBuildCategory === 'advanced') {
+        this.craftBuildCategory = 'essentials';
+      }
+      list = list.filter(
+        (r) =>
+          getBuildSubCategory(r) === this.craftBuildCategory &&
+          isBuildRecipeRevealed(r, ctx, this.craftShowAll),
+      );
+    } else if (this.activeStationTab === 'hand') {
+      list = list.filter(
+        (r) =>
+          getHandSubCategory(r) === this.craftHandCategory &&
+          isHandRecipeRevealed(r, ctx, this.craftShowAll),
+      );
+    } else if (!this.craftShowAll) {
+      list = list.filter((r) => isRecipeUnlockedByLevel(r, gameState.level));
+    }
+
+    const renderRecipeCard = (r: RecipeDef): string => {
+      const unlockLv = getRecipeUnlockLevel(r);
+      const lockedByLevel = !isRecipeUnlockedByLevel(r, gameState.level);
+      const lockedByBlueprint = r.unlockMode === 'blueprint' && !gameState.unlockedBlueprints.has(r.id);
+      const lockedBySkill = r.requiresSkill && !gameState.hasSkill(r.requiresSkill);
+      const isNew = !lockedByLevel && gameState.isRecipeNew(r.id);
+      const hasMats = gameState.canCraft(r);
+      const bagFull = !isQueuedStation && !gameState.canFitCraftOutput(r);
+      const canAction =
+        !lockedByLevel &&
+        hasMats &&
+        !bagFull &&
+        (!isQueuedStation || (Boolean(selectedStation) && inRange && !queueFull));
+      const isBuild = r.station === 'build';
+      const ingsList = r.ingredients.map((ing) => {
+        const req = gameState.getStructureCostCount(ing.itemId, ing.count, isBuild);
+        const have = gameState.inventory[ing.itemId] ?? 0;
+        const itemDef = ITEMS[ing.itemId];
+        const ok = have >= req;
+        const iconImg = itemDef?.iconKey
+          ? `<img src="assets/${itemDef.iconKey}.png" class="px-icon" style="width:12px; height:12px;" />`
+          : '';
+        return `<span style="display:inline-flex; align-items:center; gap:2px; color:${ok ? '#216b2b' : '#9e2a35'};">${iconImg}${itemDef?.name ?? ing.itemId}: ${formatCompactNumber(have)}/${formatCompactNumber(req)}</span>`;
+      });
+      if (r.coinCost) {
+        const haveCoins = gameState.coins;
+        const ok = haveCoins >= r.coinCost;
+        ingsList.push(
+          `<span style="display:inline-flex; align-items:center; gap:2px; color:${ok ? '#8f5616' : '#9e2a35'};"><img src="assets/sprout_ui/vitals/coin_sm_1.png" class="px-icon" style="width:12px; height:12px;" />${formatCompactNumber(haveCoins)}/${formatCompactNumber(r.coinCost)}g</span>`,
+        );
+      }
+      const ings = ingsList.join(' - ');
+      const levelReqLabel = lockedByLevel
+        ? `<div style="font-size:9px; color:#ffe066;">🔒 Unlocks at Lv.${unlockLv}</div>`
+        : '';
+      const skillReqLabel = lockedBySkill
+        ? `<div style="font-size:9px; color:#6b2d8f;">Skill: ${SKILLS.find((s) => s.id === r.requiresSkill)?.name}</div>`
+        : '';
+      const bpReqLabel = lockedByBlueprint
+        ? `<div style="font-size:9px; color:#ffe066;">🔒 ${r.blueprintHint ?? 'Blueprint Locked'}</div>`
+        : '';
+      const timeSec = isQueuedStation ? (gameState.getCraftDurationMs(r) / 1000).toFixed(1) : null;
+      const iconKey = r.iconKey ?? (r.outputItemId ? ITEMS[r.outputItemId]?.iconKey : undefined);
+      const btnLabel = lockedByLevel
+        ? `Lv.${unlockLv}`
+        : lockedByBlueprint
+          ? 'Locked'
+          : isBuild
+            ? 'Place'
+            : isQueuedStation
+              ? !inRange
+                ? 'Near'
+                : queueFull
+                  ? 'Full'
+                  : `${timeSec}s`
+              : bagFull
+                ? 'Bag full'
+                : 'Craft';
+      const darkCard = lockedByBlueprint || lockedByLevel;
+      const isJumpHighlighted = this.craftHighlightRecipeId === r.id;
+      return `
+        <div class="${darkCard ? 'hud-panel-inset' : 'hud-dock-light'}${isNew ? ' recipe-new-card' : ''}${isJumpHighlighted ? ' recipe-jump-highlight' : ''}" data-recipe-card="${r.id}" style="padding:5px 8px; display:flex; flex-direction:column; justify-content:space-between; gap:4px; opacity:${darkCard ? '0.82' : '1'};">
+          ${isNew ? '<div class="recipe-new-banner">New Recipe</div>' : ''}
+          <div style="display:flex; align-items:center; gap:6px;">
+            ${iconKey ? `<div style="width:26px; height:26px; background:url('assets/sprout_ui/frames/backdrop_b3.png') no-repeat center / 100% 100%; image-rendering:pixelated; display:flex; align-items:center; justify-content:center; flex-shrink:0;"><img src="assets/${iconKey}.png" class="px-icon" style="width:18px; height:18px; ${darkCard ? 'filter:grayscale(0.8);' : ''}" /></div>` : ''}
+            <div style="font-weight:800; font-size:11px; flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:${darkCard ? '#f2d9b1' : '#3b2316'};" title="${r.name}: ${r.description}">${r.name}</div>
+            <button class="hud-btn ${canAction ? 'primary' : ''}" ${canAction ? '' : 'disabled'} data-craft="${r.id}" style="padding:1px 7px; font-size:10px; flex-shrink:0;">
+              ${btnLabel}
+            </button>
+          </div>
+          <div style="font-size:10px; color:${darkCard ? '#e6d2b5' : '#5c3a24'}; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${r.description}</div>
+          ${lockedByLevel ? levelReqLabel : lockedByBlueprint ? bpReqLabel : `<div style="font-size:10px; font-weight:700; display:flex; flex-wrap:wrap; gap:4px;">${ings}</div>${skillReqLabel}`}
+        </div>
+      `;
+    };
+
+    const unlockedList: RecipeDef[] = [];
+    const lockedList: RecipeDef[] = [];
+    for (const r of list) {
+      const isLocked =
+        !isRecipeUnlockedByLevel(r, gameState.level) ||
+        (r.unlockMode === 'blueprint' && !gameState.unlockedBlueprints.has(r.id)) ||
+        Boolean(r.requiresSkill && !gameState.hasSkill(r.requiresSkill));
+      if (isLocked) lockedList.push(r);
+      else unlockedList.push(r);
+    }
+    unlockedList.sort(
+      (a, b) =>
+        Number(gameState.isRecipeNew(b.id)) - Number(gameState.isRecipeNew(a.id)) ||
+        Number(gameState.canCraft(b)) - Number(gameState.canCraft(a)),
+    );
+
+    const newStations = new Set<CraftingStation>();
+    const newBuildCats = new Set<BuildSubCategory>();
+    const newHandCats = new Set<HandSubCategory>();
+    for (const r of RECIPES) {
+      if (!gameState.isRecipeNew(r.id)) continue;
+      newStations.add(r.station);
+      if (r.station === 'build') {
+        newBuildCats.add(getBuildSubCategory(r));
+      } else if (r.station === 'hand') {
+        newHandCats.add(getHandSubCategory(r));
+      }
+    }
+
+    const recRecipe = rec ? RECIPES.find((r) => r.id === rec.recipeId) : undefined;
+    const recIconKey = recRecipe ? (recRecipe.iconKey ?? (recRecipe.outputItemId ? ITEMS[recRecipe.outputItemId]?.iconKey : undefined)) : undefined;
+    const recBannerHtml = rec
+      ? `<div class="hud-panel-inset" style="padding:6px 10px; display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; flex-shrink:0;">
+          <div style="display:flex; align-items:center; gap:8px; min-width:0; flex:1;">
+            ${recIconKey ? `<img src="assets/${recIconKey}.png" class="px-icon" style="width:20px; height:20px; flex-shrink:0;" />` : ''}
+            <div style="min-width:0;">
+              <div style="font-size:11px; font-weight:800; color:#ffe066;">Next Step: ${rec.title}</div>
+              <div style="font-size:10px; color:#f2d9b1;">${rec.reason}</div>
+            </div>
+          </div>
+          <button class="hud-btn gold" data-craft-jump="${rec.recipeId}" style="padding:2px 8px; font-size:10px; flex-shrink:0;">Go to Recipe</button>
+        </div>`
+      : '';
+
+    const buildCats: BuildSubCategory[] =
+      isAdvancedBuildTabVisible(ctx, this.craftShowAll) || newBuildCats.has('advanced')
+        ? ['essentials', 'farming', 'homestead', 'advanced']
+        : ['essentials', 'farming', 'homestead'];
+    const buildSubTabsHtml =
+      this.activeStationTab === 'build'
+        ? `<div style="display:flex; gap:4px; flex-wrap:wrap; flex-shrink:0;">
+            ${buildCats
+              .map(
+                (cat) =>
+                  `<button class="hud-btn ${this.craftBuildCategory === cat ? 'primary' : 'tan'}" data-build-cat="${cat}" style="padding:1px 7px; font-size:10px;">${BUILD_SUBCATEGORY_LABELS[cat]}${newBuildCats.has(cat) ? '<span class="recipe-tab-dot"></span>' : ''}</button>`,
+              )
+              .join('')}
+          </div>`
+        : this.activeStationTab === 'hand'
+          ? `<div style="display:flex; gap:4px; flex-wrap:wrap; flex-shrink:0;">
+              ${(['gear', 'seeds'] as HandSubCategory[])
+                .map(
+                  (cat) =>
+                    `<button class="hud-btn ${this.craftHandCategory === cat ? 'primary' : 'tan'}" data-hand-cat="${cat}" style="padding:1px 7px; font-size:10px;">${HAND_SUBCATEGORY_LABELS[cat]}${newHandCats.has(cat) ? '<span class="recipe-tab-dot"></span>' : ''}</button>`,
+                )
+                .join('')}
+            </div>`
+          : '';
+
+    const lockedSectionHtml =
+      lockedList.length > 0
+        ? `<div style="grid-column:1 / -1; margin-top:4px; display:flex; flex-direction:column; gap:6px;">
+            <div>
+              <button class="hud-btn tan" data-craft-toggle-locked="1" style="padding:1px 8px; font-size:10px;">
+                ${this.craftShowLocked ? 'Hide' : 'Show'} Locked Recipes (${lockedList.length})
+              </button>
+            </div>
+            ${this.craftShowLocked ? lockedList.map(renderRecipeCard).join('') : ''}
+          </div>`
+        : '';
 
     return `
-      <div style="display:flex; flex-direction:column; gap:8px; height:100%; min-height:0;">
-        <div style="display:flex; gap:5px; flex-wrap:wrap;">
-          ${tabs
-            .map((t) => {
-              const avail = !this.isQueuedStation(t.id) || !nearby || nearby.has(t.id);
-              const isSel = this.activeStationTab === t.id;
-              return `<button class="hud-btn ${isSel ? 'gold' : ''}" data-station="${t.id}" style="padding:2px 8px; font-size:11px; ${avail ? '' : 'opacity:0.45; filter:grayscale(0.6);'}" title="${avail ? t.label : `${t.label} (Walk near structure to craft)`}">${t.label}${avail ? '' : ' 🔒'}</button>`;
-            })
-            .join('')}
-        </div>
-        <div class="craft-layout-grid ${isQueuedStation ? 'with-queue' : ''}" style="flex:1; min-height:0;">
-          <div class="sl-scroll craft-recipes-grid" style="height:100%; overflow-y:auto; display:grid; grid-template-columns:repeat(auto-fill, minmax(min(225px, 100%), 1fr)); gap:7px; align-content:start;">
-            ${list
-              .map((r) => {
-                const lockedByBlueprint = r.unlockMode === 'blueprint' && !gameState.unlockedBlueprints.has(r.id);
-                const lockedBySkill = r.requiresSkill && !gameState.hasSkill(r.requiresSkill);
-                const hasMats = gameState.canCraft(r);
-                const bagFull = !isQueuedStation && !gameState.canFitCraftOutput(r);
-                const canAction = hasMats && !bagFull && (!isQueuedStation || (Boolean(selectedStation) && inRange && !queueFull));
-                const isBuild = r.station === 'build';
-                const ingsList = r.ingredients
-                  .map((ing) => {
-                    const req = gameState.getStructureCostCount(ing.itemId, ing.count, isBuild);
-                    const have = gameState.inventory[ing.itemId] ?? 0;
-                    const itemDef = ITEMS[ing.itemId];
-                    const ok = have >= req;
-                    const iconImg = itemDef?.iconKey
-                      ? `<img src="assets/${itemDef.iconKey}.png" class="px-icon" style="width:12px; height:12px;" />`
-                      : '';
-                    return `<span style="display:inline-flex; align-items:center; gap:2px; color:${ok ? '#216b2b' : '#9e2a35'};">${iconImg}${itemDef?.name ?? ing.itemId}: ${formatCompactNumber(have)}/${formatCompactNumber(req)}</span>`;
-                  });
-                if (r.coinCost) {
-                  const haveCoins = gameState.coins;
-                  const ok = haveCoins >= r.coinCost;
-                  ingsList.push(`<span style="display:inline-flex; align-items:center; gap:2px; color:${ok ? '#8f5616' : '#9e2a35'};"><img src="assets/sprout_ui/vitals/coin_sm_1.png" class="px-icon" style="width:12px; height:12px;" />${formatCompactNumber(haveCoins)}/${formatCompactNumber(r.coinCost)}g</span>`);
-                }
-                const ings = ingsList.join(' • ');
-                const skillReqLabel = lockedBySkill
-                  ? `<div style="font-size:9px; color:#6b2d8f;">Skill: ${SKILLS.find((s) => s.id === r.requiresSkill)?.name}</div>`
-                  : '';
-                const bpReqLabel = lockedByBlueprint
-                  ? `<div style="font-size:9px; color:#ffe066;">🔒 ${r.blueprintHint ?? 'Blueprint Locked'}</div>`
-                  : '';
-                const timeSec = isQueuedStation ? (gameState.getCraftDurationMs(r) / 1000).toFixed(1) : null;
-                const iconKey = r.iconKey ?? (r.outputItemId ? ITEMS[r.outputItemId]?.iconKey : undefined);
-                const btnLabel = lockedByBlueprint
-                  ? 'Locked'
-                  : isBuild
-                    ? 'Place'
-                    : isQueuedStation
-                      ? !inRange
-                        ? 'Near'
-                        : queueFull
-                          ? 'Full'
-                          : `${timeSec}s`
-                      : bagFull ? 'Bag full' : 'Craft';
-                return `
-                  <div class="${lockedByBlueprint ? 'hud-panel-inset' : 'hud-dock-light'}" style="padding:5px 8px; display:flex; flex-direction:column; justify-content:space-between; gap:4px; opacity:${lockedByBlueprint ? '0.82' : '1'};">
-                    <div style="display:flex; align-items:center; gap:6px;">
-                      ${iconKey ? `<div style="width:26px; height:26px; background:url('assets/sprout_ui/frames/backdrop_b3.png') no-repeat center / 100% 100%; image-rendering:pixelated; display:flex; align-items:center; justify-content:center; flex-shrink:0;"><img src="assets/${iconKey}.png" class="px-icon" style="width:18px; height:18px; ${lockedByBlueprint ? 'filter:grayscale(0.8);' : ''}" /></div>` : ''}
-                      <div style="font-weight:800; font-size:11px; flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:${lockedByBlueprint ? '#f2d9b1' : '#3b2316'};" title="${r.name}: ${r.description}">${r.name}</div>
-                      <button class="hud-btn ${canAction ? 'primary' : ''}" ${canAction ? '' : 'disabled'} data-craft="${r.id}" style="padding:1px 7px; font-size:10px; flex-shrink:0;">
-                        ${btnLabel}
-                      </button>
-                    </div>
-                    <div style="font-size:10px; color:${lockedByBlueprint ? '#e6d2b5' : '#5c3a24'}; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${r.description}</div>
-                    ${lockedByBlueprint ? bpReqLabel : `<div style="font-size:10px; font-weight:700; display:flex; flex-wrap:wrap; gap:4px;">${ings}</div>${skillReqLabel}`}
-                  </div>
-                `;
+      <div style="display:flex; flex-direction:column; gap:7px; height:100%; min-height:0;">
+        <div style="display:flex; gap:5px; flex-wrap:wrap; align-items:center; justify-content:space-between;">
+          <div style="display:flex; gap:5px; flex-wrap:wrap;">
+            ${tabs
+              .map((t) => {
+                const avail = !this.isQueuedStation(t.id) || !nearby || nearby.has(t.id);
+                const isSel = this.activeStationTab === t.id;
+                const hasNew = newStations.has(t.id);
+                return `<button class="hud-btn ${isSel ? 'gold' : ''}" data-station="${t.id}" style="padding:2px 8px; font-size:11px; ${avail ? '' : 'opacity:0.45; filter:grayscale(0.6);'}" title="${avail ? t.label : `${t.label} (Walk near structure to craft)`}">${t.label}${avail ? '' : ' 🔒'}${hasNew ? '<span class="recipe-tab-dot"></span>' : ''}</button>`;
               })
               .join('')}
+          </div>
+          <button class="hud-btn ${this.craftShowAll ? 'gold' : 'tan'}" data-craft-show-all="1" style="padding:2px 8px; font-size:10px;">
+            ${this.craftShowAll ? 'Guided View' : 'Show All'}
+          </button>
+        </div>
+        ${recBannerHtml}
+        ${buildSubTabsHtml}
+        <div class="craft-layout-grid ${isQueuedStation ? 'with-queue' : ''}" style="flex:1; min-height:0;">
+          <div class="sl-scroll craft-recipes-grid" style="height:100%; overflow-y:auto; display:grid; grid-template-columns:repeat(auto-fill, minmax(min(225px, 100%), 1fr)); gap:7px; align-content:start;">
+            ${unlockedList.map(renderRecipeCard).join('')}
+            ${lockedSectionHtml}
           </div>
           ${isQueuedStation ? `<div class="craft-queue-col">${queuePanelHtml}</div>` : ''}
         </div>
@@ -3765,16 +4014,16 @@ export class HudController {
       const coord = String.fromCharCode(65 + island.gx) + (island.gy + 1);
       return `<button class="atlas-isle ${owned ? 'owned' : ''}" data-island="${key}" aria-pressed="${selected === island}" aria-label="${coord} ${island.name}">
         <span class="atlas-coord">${coord}</span>
-        <span class="atlas-status">${here === key ? 'YOU' : pinned ? 'PIN' : owned ? '✓' : ''}</span>
+        <span class="atlas-status">${here === key ? 'YOU' : pinned ? 'PIN' : owned ? '<img src="assets/sprout_ui/marks/check_sm_light_normal.png" class="px-icon" style="width:10px;height:10px;" alt="" />' : ''}</span>
         ${chart ? `<img class="atlas-land" alt="" src="${chart}">` : ''}
         <span class="atlas-name">${island.name}</span>
         ${owned ? buildMapIslandNpcPinsHtml(markers.get(key) ?? []) : ''}
       </button>`;
     }).join('');
-    return `<section class="atlas"><header class="field-mast"><div><small class="field-kicker">Day ${gameState.worldClock.dayNumber} · Chapter ${gameState.getStoryChapter()}</small>
-      <h2>Island atlas</h2></div><div class="field-wallet">${gameState.ownedIslands.size} / ${ISLANDS.length} claimed · ${formatCompactNumber(gameState.coins)} gold</div></header>
-      <div class="atlas-layout"><div class="atlas-grid">${tiles}</div>${renderIslandDetail(selected, here)}</div>
-      <footer>🏠 Townsfolk &nbsp;·&nbsp; 🛒 Traveling Merchant &nbsp;·&nbsp; 🧭 Vagabond &nbsp;·&nbsp; ! Quest available &nbsp;·&nbsp; ? Ready to turn in</footer>
+    return `<section class="atlas"><header class="field-mast"><div><small class="field-kicker">Day ${gameState.worldClock.dayNumber} - Chapter ${gameState.getStoryChapter()}</small>
+      <h2>Island atlas</h2></div><div class="hud-panel-inset field-wallet"><img class="field-icon" alt="" src="assets/hud_icons/map.png"> ${gameState.ownedIslands.size} / ${ISLANDS.length} claimed - <img class="px-icon" alt="" src="assets/sprout_ui/vitals/coin_sm_1.png" style="width:14px;height:14px;"> ${formatCompactNumber(gameState.coins)} gold</div></header>
+      <div class="atlas-layout"><div class="hud-panel-inset atlas-grid">${tiles}</div>${renderIslandDetail(selected, here)}</div>
+      <footer class="hud-panel-inset">🏠 Townsfolk &nbsp;-&nbsp; 🛒 Traveling Merchant &nbsp;-&nbsp; 🧭 Vagabond &nbsp;-&nbsp; ! Quest available &nbsp;-&nbsp; ? Ready to turn in</footer>
     </section>`;
   }
 
@@ -4789,6 +5038,79 @@ export class HudController {
       };
     });
 
+    this.modalLayer.querySelectorAll<HTMLElement>('[data-build-cat]').forEach((el) => {
+      el.onclick = () => {
+        const cat = el.dataset.buildCat as BuildSubCategory | undefined;
+        if (!cat) return;
+        SFX.playUiClick();
+        this.craftBuildCategory = cat;
+        this.renderModal();
+      };
+    });
+
+    this.modalLayer.querySelectorAll<HTMLElement>('[data-hand-cat]').forEach((el) => {
+      el.onclick = () => {
+        const cat = el.dataset.handCat as HandSubCategory | undefined;
+        if (!cat) return;
+        SFX.playUiClick();
+        this.craftHandCategory = cat;
+        this.renderModal();
+      };
+    });
+
+    const showAllBtn = this.modalLayer.querySelector<HTMLElement>('[data-craft-show-all]');
+    if (showAllBtn) {
+      showAllBtn.onclick = () => {
+        SFX.playUiClick();
+        this.craftShowAll = !this.craftShowAll;
+        this.renderModal();
+      };
+    }
+
+    const toggleLockedBtn = this.modalLayer.querySelector<HTMLElement>('[data-craft-toggle-locked]');
+    if (toggleLockedBtn) {
+      toggleLockedBtn.onclick = () => {
+        SFX.playUiClick();
+        this.craftShowLocked = !this.craftShowLocked;
+        this.renderModal();
+      };
+    }
+
+    const jumpBtn = this.modalLayer.querySelector<HTMLElement>('[data-craft-jump]');
+    if (jumpBtn) {
+      jumpBtn.onclick = () => {
+        const recId = jumpBtn.dataset.craftJump;
+        const target = RECIPES.find((r) => r.id === recId);
+        if (!target) return;
+        SFX.playUiClick();
+        this.activeStationTab = target.station;
+        if (target.station === 'build') {
+          this.craftBuildCategory = getBuildSubCategory(target);
+        } else if (target.station === 'hand') {
+          this.craftHandCategory = getHandSubCategory(target);
+        }
+        if (
+          (target.unlockMode === 'blueprint' && !gameState.unlockedBlueprints.has(target.id)) ||
+          Boolean(target.requiresSkill && !gameState.hasSkill(target.requiresSkill))
+        ) {
+          this.craftShowLocked = true;
+        }
+        this.activeStationId = null;
+        this.craftHighlightRecipeId = target.id;
+        if (this.craftHighlightTimer) window.clearTimeout(this.craftHighlightTimer);
+        this.craftHighlightTimer = window.setTimeout(() => {
+          this.craftHighlightRecipeId = null;
+          this.craftHighlightTimer = undefined;
+          this.modalLayer
+            .querySelector<HTMLElement>(`[data-recipe-card="${target.id}"]`)
+            ?.classList.remove('recipe-jump-highlight');
+        }, 1600);
+        this.renderModal();
+        const card = this.modalLayer.querySelector<HTMLElement>(`[data-recipe-card="${target.id}"]`);
+        card?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      };
+    }
+
     this.modalLayer.querySelectorAll<HTMLElement>('[data-pick-station]').forEach((el) => {
       el.onclick = () => {
         this.activeStationId = el.dataset.pickStation!;
@@ -4822,9 +5144,20 @@ export class HudController {
       };
     });
 
-    this.modalLayer.querySelectorAll<HTMLElement>('[data-craft]').forEach((el) => {
+    this.modalLayer.querySelectorAll<HTMLElement>('[data-recipe-card]').forEach((el) => {
       el.onclick = () => {
+        const id = el.dataset.recipeCard;
+        if (!id || !gameState.isRecipeNew(id)) return;
+        SFX.playUiClick();
+        gameState.markRecipeSeen(id);
+      };
+    });
+
+    this.modalLayer.querySelectorAll<HTMLElement>('[data-craft]').forEach((el) => {
+      el.onclick = (ev) => {
+        ev.stopPropagation();
         const id = el.dataset.craft!;
+        gameState.markRecipeSeen(id);
         const rec = RECIPES.find((r) => r.id === id);
         if (!rec) return;
         const btnRect = el.getBoundingClientRect();

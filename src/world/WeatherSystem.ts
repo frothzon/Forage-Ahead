@@ -34,6 +34,8 @@ interface WeatherParticle {
 }
 
 const CLOUD_SHADOW_TEX_KEY = '_perlin_cloud_shadows';
+const PRECIP_TEX_KEY = '_weather_particle_tex';
+const MAX_PRECIP_PARTICLES = 110;
 
 /**
  * Biome-aware Weather & Wind System:
@@ -46,7 +48,8 @@ export class WeatherSystem {
   private scene: Phaser.Scene;
   private cloudTile: Phaser.GameObjects.TileSprite;
   private hazeRect: Phaser.GameObjects.Rectangle;
-  private precipGfx: Phaser.GameObjects.Graphics;
+  private precipSprites: Phaser.GameObjects.Image[] = [];
+  private activePrecipCount = 0;
 
   public currentBiome: BiomeKind = 'grass';
   public currentDay = 1;
@@ -64,7 +67,6 @@ export class WeatherSystem {
   private lastCamScrollX: number | null = null;
   private lastCamScrollY: number | null = null;
   private particles: WeatherParticle[] = [];
-  private precipDirty = false;
   private weatherDetail: WeatherDetail = 'full';
   private unsubSettings?: () => void;
   private destroyed = false;
@@ -93,11 +95,16 @@ export class WeatherSystem {
       .setDepth(8840)
       .setVisible(false);
 
-    // Rain / snow / sandstorm grains
-    this.precipGfx = scene.add
-      .graphics()
-      .setScrollFactor(0)
-      .setDepth(8860);
+    // Rain / snow / sandstorm grains (sprite-batched pool, zero per-frame Graphics triangulation)
+    this.ensurePrecipTexture();
+    for (let i = 0; i < MAX_PRECIP_PARTICLES; i++) {
+      const img = scene.add
+        .image(0, 0, PRECIP_TEX_KEY)
+        .setScrollFactor(0)
+        .setDepth(8860)
+        .setVisible(false);
+      this.precipSprites.push(img);
+    }
 
     this.initParticles();
     this.applyWindToWorld();
@@ -123,16 +130,30 @@ export class WeatherSystem {
     if (detail === 'off') {
       this.cloudTile.setVisible(false);
       this.hazeRect.setVisible(false);
-      this.precipGfx.clear();
-      this.precipGfx.setVisible(false);
-      this.precipDirty = false;
+      this.hideAllPrecip();
     } else if (detail === 'reduced') {
       this.cloudTile.setVisible(false);
-      this.precipGfx.setVisible(true);
     } else {
       this.cloudTile.setVisible(true);
-      this.precipGfx.setVisible(true);
     }
+  }
+
+  private hideAllPrecip(): void {
+    if (this.activePrecipCount === 0) return;
+    for (let i = 0; i < this.activePrecipCount; i++) {
+      this.precipSprites[i].setVisible(false);
+    }
+    this.activePrecipCount = 0;
+  }
+
+  private ensurePrecipTexture(): void {
+    if (this.scene.textures.exists(PRECIP_TEX_KEY)) return;
+    const tex = this.scene.textures.createCanvas(PRECIP_TEX_KEY, 8, 8);
+    if (!tex) return;
+    const ctx = tex.getContext();
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, 8, 8);
+    tex.refresh();
   }
 
   private ensurePerlinCloudTexture(): void {
@@ -334,46 +355,56 @@ export class WeatherSystem {
 
     // 3. Precipitation (Rain, Snow, Light Sandstorm Grains)
     if (this.weather !== 'rain' && this.weather !== 'snow' && this.weather !== 'sandstorm') {
-      if (this.precipDirty) {
-        this.precipGfx.clear();
-        this.precipDirty = false;
-      }
+      this.hideAllPrecip();
       return;
     }
-
-    this.precipGfx.setPosition(vw / 2, vh / 2).setScale(1 / cam.zoom);
-    this.precipGfx.clear();
-    this.precipDirty = true;
 
     const baseCount = this.isMobile
       ? this.weather === 'rain' ? 60 : this.weather === 'sandstorm' ? 50 : 45
       : this.weather === 'rain' ? 105 : this.weather === 'sandstorm' ? 85 : 75;
-    const count = this.weatherDetail === 'reduced' ? Math.max(1, Math.floor(baseCount * 0.5)) : baseCount;
+    const count = Math.min(
+      MAX_PRECIP_PARTICLES,
+      this.weatherDetail === 'reduced' ? Math.max(1, Math.floor(baseCount * 0.5)) : baseCount,
+    );
+    for (let i = count; i < this.activePrecipCount; i++) {
+      this.precipSprites[i].setVisible(false);
+    }
+    this.activePrecipCount = count;
+
     const tSec = this.scene.time.now * 0.001;
+    const invZoom = 1 / cam.zoom;
+    const halfVw = vw * 0.5;
+    const halfVh = vh * 0.5;
 
     for (let i = 0; i < count; i++) {
       const p = this.particles[i];
+      const spr = this.precipSprites[i];
       if (this.weather === 'rain') {
         const vx = this.wind.dirX * 150 * this.wind.strength;
         const vy = 440 * p.speed;
         p.x = (((p.x + vx * dt - camDx * 0.85) % vw) + vw) % vw;
         p.y = (((p.y + vy * dt - camDy * 0.85) % vh) + vh) % vh;
 
-        const norm = Math.hypot(vx, vy) || 1;
-        const px = p.x - vw / 2;
-        const py = p.y - vh / 2;
-        const sx = px - (vx / norm) * p.len;
-        const sy = py - (vy / norm) * p.len;
-        this.precipGfx.lineStyle(1.3, 0xa8d8ff, p.alpha * 0.72);
-        this.precipGfx.lineBetween(sx, sy, px, py);
+        spr
+          .setPosition(halfVw + (p.x - halfVw) * invZoom, halfVh + (p.y - halfVh) * invZoom)
+          .setRotation(Math.atan2(vy, vx))
+          .setScale((p.len / 8) * invZoom, (1.3 / 8) * invZoom)
+          .setTint(0xa8d8ff)
+          .setAlpha(p.alpha * 0.72)
+          .setVisible(true);
       } else if (this.weather === 'snow') {
         const vx = (this.wind.dirX * 52 * this.wind.strength) + Math.sin(tSec * 2 + p.phase) * 18;
         const vy = 48 * p.speed;
         p.x = (((p.x + vx * dt - camDx * 0.7) % vw) + vw) % vw;
         p.y = (((p.y + vy * dt - camDy * 0.7) % vh) + vh) % vh;
-        const s = p.size * 1.7;
-        this.precipGfx.fillStyle(0xf5f9ff, p.alpha * 0.88);
-        this.precipGfx.fillRect(p.x - vw / 2 - s * 0.5, p.y - vh / 2 - s * 0.5, s, s);
+        const s = (p.size * 1.7) / 8;
+        spr
+          .setPosition(halfVw + (p.x - halfVw) * invZoom, halfVh + (p.y - halfVh) * invZoom)
+          .setRotation(0)
+          .setScale(s * invZoom)
+          .setTint(0xf5f9ff)
+          .setAlpha(p.alpha * 0.88)
+          .setVisible(true);
       } else {
         const wx = this.wind.dirX || 0.9;
         const wy = this.wind.dirY * 0.45 + 0.15;
@@ -381,12 +412,13 @@ export class WeatherSystem {
         p.x = (((p.x + wx * spd * dt - camDx * 0.8) % vw) + vw) % vw;
         p.y = (((p.y + wy * spd * dt - camDy * 0.8) % vh) + vh) % vh;
 
-        const px = p.x - vw / 2;
-        const py = p.y - vh / 2;
-        this.precipGfx.lineStyle(1.4, 0xf2d194, p.alpha * 0.55);
-        this.precipGfx.lineBetween(px - wx * p.len * 1.4, py - wy * p.len * 1.4, px, py);
-        this.precipGfx.fillStyle(0xf7dfb0, p.alpha * 0.75);
-        this.precipGfx.fillRect(px - 1.1, py - 1.1, 2.2, 2.2);
+        spr
+          .setPosition(halfVw + (p.x - halfVw) * invZoom, halfVh + (p.y - halfVh) * invZoom)
+          .setRotation(Math.atan2(wy, wx))
+          .setScale(((p.len * 1.4) / 8) * invZoom, (1.4 / 8) * invZoom)
+          .setTint(0xf2d194)
+          .setAlpha(p.alpha * 0.65)
+          .setVisible(true);
       }
     }
   }
@@ -398,6 +430,9 @@ export class WeatherSystem {
     this.scene.events?.off(Phaser.Scenes.Events.DESTROY, this.cleanupSettingsSub, this);
     this.cloudTile.destroy();
     this.hazeRect.destroy();
-    this.precipGfx.destroy();
+    for (const spr of this.precipSprites) {
+      spr.destroy();
+    }
+    this.precipSprites.length = 0;
   }
 }

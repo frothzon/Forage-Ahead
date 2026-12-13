@@ -378,6 +378,11 @@ export const SPROUT_UI_CSS = `
     width: 16px;
     height: 16px;
   }
+  .sl-scroll {
+    touch-action: pan-y;
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior: contain;
+  }
   .ledger-body::-webkit-scrollbar-track,
   .sl-scroll::-webkit-scrollbar-track {
     background: url('assets/sprout_ui/controls/scrollbar_v_track_thick.png') no-repeat center / 10px calc(100% - 8px);
