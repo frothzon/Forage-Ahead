@@ -1,0 +1,54 @@
+.island-shop {
+  position:absolute; inset:0; display:grid; place-items:center; background:#0e201fd9;
+  padding:max(6px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right)) max(6px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left));
+  font:600 14px/1.25 system-ui,sans-serif; color:#3c2919;
+}
+.island-shop * { text-shadow:none !important; }
+.island-shop section {
+  width:min(100%,820px); max-height:100%; min-height:0; overflow:hidden;
+  display:flex; flex-direction:column; border:3px solid #432512; border-radius:13px;
+  background:#f2d39b; box-shadow:inset 0 0 0 3px #ba7848,0 6px 0 #241809;
+}
+.island-shop header,.island-shop footer { display:flex; gap:10px; align-items:center; }
+.island-shop header { background:#503324; color:#fff1c2; padding:4px 8px 6px 16px; }
+.island-shop strong { margin-left:auto; color:#ffdc77; }
+.island-shop h2,.island-shop h3 { margin:0; font:400 25px/1.15 SproutLandsDisplay,system-ui; }
+.island-shop h3 { font-size:21px; }
+.island-shop button {
+  cursor:pointer; min-height:44px; min-width:44px; font:700 14px/1.2 system-ui;
+  background:#26684d; color:#ffffed; border:2px solid #244031; border-radius:8px;
+  box-shadow:inset 0 2px #ffffff40,inset 0 -3px #0003; padding:6px 11px;
+  touch-action:manipulation; overflow-wrap:anywhere;
+}
+.island-shop button:active:enabled { transform:translateY(1px); box-shadow:inset 0 2px #0004; }
+.island-shop button:disabled { background:#e2cda5; color:#695038; border-color:#ab8656; cursor:default; }
+.island-shop [data-exit] { background:#994331; border-color:#ffcc8c; font-size:19px; }
+.island-shop .shop-content { min-height:0; overflow:auto; overscroll-behavior:contain; touch-action:pan-y; padding:14px; }
+.shop-goods { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:10px; }
+.shop-goods article {
+  display:flex; flex-direction:column; gap:8px; text-align:center; background:#fff1cf; padding:12px;
+  border:2px solid #bc8753; border-radius:9px; box-shadow:inset 0 -4px #e9c68d;
+}
+.shop-goods img { width:48px; height:48px; object-fit:contain; image-rendering:pixelated; align-self:center; }
+.shop-goods small { color:#705136; font-size:12px; display:block; margin-top:2px; }
+.shop-goods button { width:100%; margin-top:auto; }
+.shop-video { background:#ffe8a8 !important; }
+.shop-video button { background:#88481e; border-color:#5f300e; }
+.island-shop footer { margin-top:12px; flex-wrap:wrap; gap:6px; }
+.island-shop footer button { background:#ffeabc; color:#452e22; border-color:#925a31; }
+.island-shop [role=status] { flex:1 1 125px; text-align:right; font-size:13px; }
+@media(max-height:400px) {
+  .island-shop header { padding-block:1px; }
+  .island-shop .shop-content { padding:8px; }
+  .shop-goods { gap:6px; }
+  .shop-goods article { gap:4px; padding:6px; }
+  .shop-goods img { width:30px; height:30px; }
+  .island-shop footer { margin-top:6px; }
+}
+@media(max-width:535px) {
+  .shop-goods { grid-template-columns:1fr; }
+  .shop-goods article { display:grid; grid-template-columns:40px 1fr; text-align:left; }
+  .shop-goods img { width:36px; height:36px; }
+  .shop-goods button { grid-column:1 / -1; }
+  .island-shop [role=status] { flex-basis:100%; text-align:center; }
+}

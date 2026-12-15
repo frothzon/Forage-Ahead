@@ -35,6 +35,8 @@ import { type ControllerAction } from '../core/GameSettings';
 import { transitionManager } from '../core/TransitionManager';
 import { dialogueBox } from './DialogueBox';
 import { revealSequence } from './RevealSequence';
+import { nativeShop, islandShop } from '../core/IslandShop';
+import { mountShop } from './IslandShopPanel';
 import { bindSettingsPanelEvents, renderSettingsPanelHtml } from './SettingsPanel';
 import { SPROUT_UI_CSS } from './SproutUiTheme';
 import { ITEMS, RARITY_COLOR } from '../data/items';
@@ -126,6 +128,7 @@ export function getMaxCraftableCount(
 }
 
 export type HudModal =
+  | 'shop'
   | 'none'
   | 'inventory'
   | 'craft'
@@ -410,7 +413,7 @@ export class HudController {
   private promoChromeHidden = false;
 
   public activeModal: HudModal = 'none';
-  private lastMenuTab: Exclude<HudModal, 'none'> = 'inventory';
+  private lastMenuTab: Exclude<HudModal, 'none' | 'shop'> = 'inventory';
   public activeStationTab: CraftingStation = 'build';
   public activeStationId: string | null = null;
   private selectedInspect: SelectedInspection = null;
@@ -532,7 +535,7 @@ export class HudController {
     const vh = Math.max(200, parentRect?.height || window.innerHeight);
     const portraitJournal = vw < 650 && vh > vw && (this.activeModal === 'quests' || this.activeModal === 'map');
     this.root.dataset.portraitJournal = String(portraitJournal);
-    const scale = !portraitJournal && (vw < 1150 || vh < 540) ? Math.min(1, vw / 1150, vh / 540) : 1;
+    const scale = this.activeModal !== 'shop' && !portraitJournal && (vw < 1150 || vh < 540) ? Math.min(1, vw / 1150, vh / 540) : 1;
     this.hudScale = scale;
     if (scale < 0.999) {
       this.root.style.inset = 'auto';
@@ -761,7 +764,7 @@ export class HudController {
   }
 
   public toggleModal(modal: HudModal, station?: CraftingStation, stationId?: string): void {
-    if (modal !== 'none' && !gameState.isMenuTabUnlocked(modal)) return;
+    if (modal === 'shop' ? !nativeShop : modal !== 'none' && !gameState.isMenuTabUnlocked(modal)) return;
     if (station) this.activeStationTab = station;
     if (stationId) this.activeStationId = stationId;
     else if (station) this.activeStationId = null;
@@ -773,7 +776,9 @@ export class HudController {
     } else {
       this.activeModal = modal;
       if (modal !== 'none') {
-        this.lastMenuTab = modal;
+        if (modal === 'shop') {
+          islandShop.refresh();
+        } else this.lastMenuTab = modal;
         SFX.playUiOpen();
         SFX.setMusicPaused(true);
       } else {
@@ -2343,7 +2348,7 @@ export class HudController {
 
   private applyMobileTextOutlines(container: HTMLElement): void {
     if (typeof window === 'undefined' || typeof window.getComputedStyle !== 'function') return;
-    const skipSelector = '.hotbar-slot-num, .hotbar-slot-count, .hud-btn, .ledger-tab-btn, .touch-act-btn, .map-you-badge';
+    const skipSelector = '.island-shop, .hotbar-slot-num, .hotbar-slot-count, .hud-btn, .ledger-tab-btn, .touch-act-btn, .map-you-badge';
     const els = container.querySelectorAll<HTMLElement>('*');
     // Batch all style reads before writes to prevent forced synchronous layout thrashing
     const updates: Array<{ el: HTMLElement; shadow: string }> = [];
@@ -2390,7 +2395,7 @@ export class HudController {
     const hideChrome = modalOpen || this.promoChromeHidden;
     if (this.chromeLayer) this.chromeLayer.style.display = hideChrome ? 'none' : 'block';
     if (this.feedLayer) this.feedLayer.style.display = hideChrome ? 'none' : 'flex';
-    if (this.hotbarLayer) this.hotbarLayer.style.display = (this.promoChromeHidden && !modalOpen) || this.root.dataset.portraitJournal === 'true' ? 'none' : 'block';
+    if (this.hotbarLayer) this.hotbarLayer.style.display = (this.promoChromeHidden && !modalOpen) || this.activeModal === 'shop' || this.root.dataset.portraitJournal === 'true' ? 'none' : 'block';
     const touchEl = this.chromeLayer?.querySelector<HTMLElement>('#hud-touch-controls');
     if (touchEl) {
       touchEl.style.display = this.touchEnabled && !modalOpen ? 'block' : 'none';
@@ -2592,6 +2597,7 @@ export class HudController {
         </div>
 
         <div id="hud-top-nav" class="hud-interactive" style="position:absolute; top:10px; right:10px; display:flex; gap:6px; flex-wrap:wrap; justify-content:flex-end; align-items:center;">
+          ${nativeShop ? '<button class="hud-btn tan" data-nav="shop" id="hud-shop-btn"><img src="assets/ui_icons/coin.png" class="px-icon" width="20" height="20" alt="">Shop</button>' : ''}
           <button class="hud-btn gold" data-nav="menu" id="hud-menu-btn"><img src="assets/hud_icons/menu.png" class="px-icon" style="width:14px; height:14px;" /><span>Menu${showKeys ? '<span class="nav-key"> [I/Tab]</span>' : ''}</span></button>
           <button class="hud-btn tan" data-action="save" title="Save to File ${gameState.activeSlotIndex + 1}"><img src="assets/hud_icons/save.png" class="px-icon" style="width:14px; height:14px;" /><span>Save #${gameState.activeSlotIndex + 1}</span></button>
           <button class="hud-btn" data-action="files" id="hud-files-btn" style="${this.callbacks.onExitToTitle ? '' : 'display:none;'}" title="Save & Return to File Select"><img src="assets/sprout_ui/icons/brown_outline_dark/logout.png" class="px-icon" style="width:14px; height:14px;" /><span>Files</span></button>
@@ -3064,6 +3070,11 @@ export class HudController {
 
     if (this.activeModal !== 'settings') {
       this.capturingControllerAction = null;
+    }
+
+    if (this.activeModal === 'shop') {
+      this.settingsCleanup = mountShop(this.modalLayer, () => this.closeModal());
+      return;
     }
 
     const justOpened = !this.wasModalOpen;
@@ -4371,7 +4382,7 @@ export class HudController {
     this.modalLayer.querySelectorAll<HTMLElement>('[data-tab]').forEach((el) => {
       el.onclick = () => {
         const tab = el.dataset.tab as HudModal;
-        if (tab !== 'none') this.lastMenuTab = tab;
+        if (tab !== 'none' && tab !== 'shop') this.lastMenuTab = tab;
         SFX.playUiClick();
         this.activeModal = tab;
         if (tab === 'bestiary') {

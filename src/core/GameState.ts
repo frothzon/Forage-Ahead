@@ -910,6 +910,20 @@ export class GameState {
     return { slot, equippedId, rows, isAlreadyEquipped };
   }
 
+  // Non-consumable ownership comes from the current store account, never a save file.
+  private shopUpgrades = new Set<string>();
+  public hasUpgrade(id: string): boolean { return this.shopUpgrades.has(id); }
+  public setStoreUpgrades(ids: string[]): void {
+    const beforeHp = this.getMaxHp();
+    const beforeEnergy = this.getMaxEnergy();
+    this.shopUpgrades = new Set(ids);
+    if (beforeHp !== this.getMaxHp() || beforeEnergy !== this.getMaxEnergy()) {
+      this.hp = Math.min(this.hp, this.getMaxHp());
+      this.energy = Math.min(this.energy, this.getMaxEnergy());
+      this.emitVitals();
+    }
+  }
+
   public getMaxHp(): number {
     let base = 60 + (this.level - 1) * 12 + this.getEquippedStats().maxHp;
     if (this.heroClass === 'Gladiator') base += 20;
@@ -918,7 +932,7 @@ export class GameState {
     if (this.hasSkill('fam_gl_t4')) base += 25;
     if (this.hasSkill('fam_gl_t9')) base += 60;
     if (this.hasSkill('fam_gl_t12')) base = Math.round(base * 1.2);
-    return base;
+    return base + (this.hasUpgrade('forage_heart') ? 10 : 0);
   }
 
   public getMaxEnergy(): number {
@@ -928,7 +942,7 @@ export class GameState {
     if (this.hasSkill('fam_so_t2')) base += 15;
     if (this.hasSkill('fam_so_t6')) base += 40;
     if (this.hasSkill('fam_so_t12')) base += 80;
-    return base;
+    return base + (this.hasUpgrade('forage_spring') ? 10 : 0);
   }
 
   public getGearLevel(itemId: string, instanceId?: string): number {

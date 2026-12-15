@@ -12,6 +12,8 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
+    "build:store": "npm run prebuild && tsc --noEmit && vite build --mode store",
+    "test:shop": "npm run build && node tests/e2e/shop.mjs",
     "release:itch": "npm run build && python scripts/package-release.py",
     "test": "vitest run",
     "test:e2e": "npm run build && node tests/e2e/runner.mjs",
@@ -20,8 +22,11 @@
     "promo:build": "node scripts/buildPromoVideo.mjs"
   },
   "dependencies": {
+    "@capacitor-community/admob": "8.5.1",
     "@capacitor/android": "^8.6.2",
     "@capacitor/core": "^8.6.2",
+    "@capacitor/ios": "8.6.2",
+    "@capgo/native-purchases": "8.11.2",
     "lucide": "^1.75.0",
     "phaser": "^3.87.0"
   },

@@ -1,3 +1,4 @@
+import { islandShop } from './core/IslandShop';
 import Phaser from 'phaser';
 import './ui/expedition.css';
 import { onSettingsChange, settingsStore, type FpsLimit } from './core/GameSettings';
@@ -64,6 +65,7 @@ function applyFpsLimit(targetGame: Phaser.Game, fpsLimit: FpsLimit): void {
   }
 }
 
+islandShop.start();
 transitionManager.mount();
 const game = new Phaser.Game(config);
 applyFpsLimit(game, initialFpsLimit);
