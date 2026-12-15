@@ -26,6 +26,8 @@ In `android`, run `./gradlew.bat :app:bundleRelease --no-daemon --max-workers=1`
 
 Use the iOS project with the matching Swift package lockfile and copied web assets. The prepared VM staging folder contains `ios`, the required native modules, package checkouts and `apple-release.sh`. The script's iOS action produces an unsigned archive, then requests automatic App Store signing using the VM's ExportStore.plist. If export reports No Accounts, check Apple Accounts in Xcode, open the archive in Organizer and select the Drunk Yeti Limited team. Verify the build number, bundle ID and device families before distribution. App Review is a separate action.
 
+During the unsigned archive step, Xcode can add linker-signed placeholders to the Google Mobile Ads and User Messaging Platform privacy bundles. The iOS release script prepares those arm64 placeholders for Apple distribution signing and keeps both privacy manifests. For a local export, unpack the IPA into a fresh directory and run `codesign --verify --deep --strict --all-architectures Payload/App.app` from that directory. Confirm the app and each framework have the correct bundle identifier and Apple Distribution team. Upload the same verified IPA and check the Build Uploads status in TestFlight.
+
 ## Verification
 
 Run `npm test -- --maxWorkers=3 --minWorkers=1`. While dist still contains the exact store build, use Python 3.11 or newer to run `python scripts/verify-mobile.py <signed.aab> <archive.xcarchive.zip>`. It checks the native configuration, plugin registration, shop assets and the packaged HTML and JavaScript against dist. Check signing and store processing separately.

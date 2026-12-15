@@ -1,12 +1,34 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")"
+# With CODE_SIGNING_ALLOWED=NO, Xcode embeds the two static Google SDKs'
+# privacy bundles with linker-signed placeholder executables. Leave the
+# placeholders unsigned for distribution signing, like the other frameworks.
+prepare_google_frameworks() {
+  local name framework binary signature
+  for name in GoogleMobileAds UserMessagingPlatform; do
+    framework="$1/Products/Applications/App.app/Frameworks/$name.framework"
+    binary="$framework/$name"
+    [[ -f "$binary" && -f "$framework/PrivacyInfo.xcprivacy" ]] || continue
+    signature=$(codesign -dvv "$binary" 2>&1) || continue
+    [[ "$signature" == *linker-signed* && "$signature" == *Signature=adhoc* ]] || continue
+    [[ "$(lipo -archs "$binary")" == arm64 ]] || continue
+    if lipo -info "$binary" | grep -q '^Architectures in the fat file:'; then
+      lipo -thin arm64 "$binary" -output "$binary.thin"
+      chmod 755 "$binary.thin"
+      mv "$binary.thin" "$binary"
+    fi
+    codesign --remove-signature "$binary"
+  done
+}
+
 case "$1" in
   ios)
     xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Release -destination 'generic/platform=iOS' \
       -derivedDataPath DD-iOS -archivePath "$PWD/Forage.xcarchive" -clonedSourcePackagesDirPath "$PWD/Packages" \
       -onlyUsePackageVersionsFromResolvedFile -jobs 2 CODE_SIGNING_ALLOWED=NO DEVELOPMENT_TEAM=PK5UXVPPL3 \
       ONLY_ACTIVE_ARCH=NO archive >archive.log 2>&1 || { tail -35 archive.log; exit 1; }
+    prepare_google_frameworks "$PWD/Forage.xcarchive"
     xcodebuild -exportArchive -archivePath "$PWD/Forage.xcarchive" -exportPath "$PWD/store" \
       -exportOptionsPlist ../ExportStore.plist -allowProvisioningUpdates >export.log 2>&1 || { tail -25 export.log; exit 1; }
     tail -6 export.log ;;
