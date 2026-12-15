@@ -26,6 +26,7 @@ import { DUNGEON_RELICS, ISLANDS, STORY_CHAPTERS, getBiomeChapter, type DungeonI
 import { MONSTERS } from '../data/monsters';
 import { QUESTS, getQuestById, getQuestsForNpc, type QuestDef, type QuestObjective } from '../data/quests';
 import { RECIPES, type RecipeDef, type StructureType } from '../data/recipes';
+import { getRecipesUnlockedAtLevel, isRecipeUnlockedByLevel } from '../data/craftOnboarding';
 import { SKILLS, getSkillsForClass } from '../data/skills';
 import {
   cloneSettings,
@@ -146,6 +147,7 @@ export interface SaveData {
   coins: number;
   unlockedSkills: string[];
   unlockedBlueprints?: string[];
+  newRecipeIds?: string[];
   ownedIslands: string[];
   clearedDungeons: DungeonId[];
   completedQuests: string[];
@@ -276,6 +278,7 @@ export class GameState {
 
   public unlockedSkills = new Set<string>();
   public unlockedBlueprints = new Set<string>();
+  public newRecipeIds = new Set<string>();
   public ownedIslands = new Set<string>(['2,2']);
   public clearedDungeons = new Set<DungeonId>();
   public completedQuests = new Set<string>();
@@ -574,6 +577,7 @@ export class GameState {
     this._coins = 25;
     this.unlockedSkills = new Set();
     this.unlockedBlueprints = new Set();
+    this.newRecipeIds = new Set();
     this.ownedIslands = new Set(['2,2']);
     this.clearedDungeons = new Set();
     this.completedQuests = new Set();
@@ -1156,6 +1160,9 @@ export class GameState {
     this.skillPoints += 1 + (this.level <= 60 && this.level % 6 === 0 ? 1 : 0);
     this.hp = this.getMaxHp();
     this.energy = this.getMaxEnergy();
+    for (const r of getRecipesUnlockedAtLevel(this.level)) {
+      this.newRecipeIds.add(r.id);
+    }
   }
 
   public addXp(amount: number): boolean {
@@ -1388,8 +1395,24 @@ export class GameState {
     return rawCount;
   }
 
+  public hasNewRecipes(): boolean {
+    return this.newRecipeIds.size > 0;
+  }
+
+  public isRecipeNew(recipeId: string): boolean {
+    return this.newRecipeIds.has(recipeId);
+  }
+
+  public markRecipeSeen(recipeId: string): boolean {
+    if (!this.newRecipeIds.delete(recipeId)) return false;
+    this.emit();
+    return true;
+  }
+
   public isRecipeUnlocked(recipe: RecipeDef): boolean {
-    if (recipe.unlockMode === 'blueprint' && !this.unlockedBlueprints.has(recipe.id)) {
+    if (recipe.unlockMode === 'blueprint') {
+      if (!this.unlockedBlueprints.has(recipe.id)) return false;
+    } else if (!isRecipeUnlockedByLevel(recipe, this.level)) {
       return false;
     }
     if (recipe.requiresSkill && !this.hasSkill(recipe.requiresSkill)) {
@@ -2238,6 +2261,7 @@ export class GameState {
       coins: this._coins,
       unlockedSkills: [...this.unlockedSkills],
       unlockedBlueprints: [...this.unlockedBlueprints],
+      newRecipeIds: [...this.newRecipeIds],
       ownedIslands: [...this.ownedIslands],
       clearedDungeons: [...this.clearedDungeons],
       completedQuests: [...this.completedQuests],
@@ -2444,6 +2468,7 @@ export class GameState {
       this._coins = typeof data.coins === 'number' && Number.isFinite(data.coins) ? data.coins : 25;
       this.unlockedSkills = new Set(Array.isArray(data.unlockedSkills) ? data.unlockedSkills : []);
       this.unlockedBlueprints = new Set(Array.isArray(data.unlockedBlueprints) ? data.unlockedBlueprints : []);
+      this.newRecipeIds = new Set(Array.isArray(data.newRecipeIds) ? data.newRecipeIds : []);
       this.ownedIslands = new Set(Array.isArray(data.ownedIslands) && data.ownedIslands.length ? data.ownedIslands : ['2,2']);
       this.clearedDungeons = new Set(Array.isArray(data.clearedDungeons) ? data.clearedDungeons : []);
       const legacyMap: Record<string, string> = {

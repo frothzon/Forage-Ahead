@@ -1,82 +1,93 @@
 .field-journal {
-  --ink:#f6efd8; --muted:#bed1c1; --mint:#b5ecc6; --gold:#f9d787;
-  height:100%; overflow:auto; background:#142d2d; color:var(--ink); border:2px solid #426356;
-  padding:clamp(12px,2vw,26px); font:14px/1.45 "Segoe UI",system-ui,sans-serif;
-  text-shadow:none;
+  --ink:var(--sl-text-dark, #3b2316); --muted:var(--sl-text-med, #5c3a24); --mint:var(--sl-text-muted, #7a5438); --gold:#8f5616;
+  height:100%; overflow:auto; background:transparent; color:var(--ink); border:none;
+  padding:4px 2px 10px; font:11px/1.4 'SproutLandsUI',monospace,sans-serif;
+  -webkit-font-smoothing:none; font-smooth:never;
+  touch-action:pan-y; -webkit-overflow-scrolling:touch; overscroll-behavior:contain;
 }
 .field-mast,.field-active,.field-receipt,.field-route,.field-tabs,.field-wallet {
   display:flex; align-items:center; gap:12px;
 }
-.field-mast { justify-content:space-between; padding-bottom:10px; border-bottom:1px solid #577361; }
-.field-mast h2 { margin:3px 0 0; color:var(--ink); font:32px/1.1 SproutLandsDisplay,monospace; }
+.field-mast { justify-content:space-between; padding-bottom:8px; border-bottom:2px solid rgba(92,58,36,0.35); }
+.field-mast h2 { margin:3px 0 0; color:var(--ink); font:800 15px/1.2 'SproutLandsUI',monospace,sans-serif; text-shadow:0 1px 0 rgba(255,246,229,0.72); }
 .field-kicker,.field-card small,.field-active small {
-  color:var(--mint); text-transform:uppercase; letter-spacing:.1em; font-size:10px; font-weight:750;
+  color:var(--mint); text-transform:uppercase; letter-spacing:.03em; font-size:10px; font-weight:700;
 }
-.field-wallet { background:#253e35; border:1px solid #7d8057; color:var(--gold); padding:6px 12px; font-weight:700; }
-.field-tabs { gap:5px; flex-shrink:0; margin:10px 0; flex-wrap:wrap; }
-.field-tabs button,.field-cta {
-  font:700 13px/1.2 "Segoe UI",system-ui,sans-serif; padding:7px 12px; border:1px solid #5c7968;
-  color:#d6e9d8; background:#233f38; cursor:pointer;
-}
-.field-tabs button[aria-pressed=true],.field-cta { color:#172e27; background:#bde6b3; border-color:#cdf0bd; }
-.field-cta:hover:enabled,.field-tabs button:hover { filter:brightness(1.1); }
-.field-cta:focus-visible,.field-tabs button:focus-visible { outline:3px solid #ffd680; outline-offset:2px; }
-.field-cta:disabled { background:#30453e; color:#a8b7aa; border-color:#536455; cursor:default; }
-.field-grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px; }
-.field-journal h3 { font:22px/1.2 SproutLandsDisplay,monospace; margin:4px 0; color:var(--ink); }
-.field-journal .field-heading { font:700 18px/1.25 "Segoe UI",sans-serif; }
-.field-journal p { margin:4px 0 10px; color:var(--muted); }
-.field-card,.field-active,.field-receipt { padding:14px; background:#203c37; border:1px solid #5a7564; }
-.field-card { display:flex; flex-direction:column; align-items:flex-start; border-top:3px solid #9ac89e; }
-.field-card:nth-child(2) { border-top-color:#efc785; }
-.field-card:nth-child(3) { border-top-color:#daa898; }
-.field-pay { margin-top:auto; color:var(--gold); font-size:12px; }
-.field-card button { margin-top:10px; width:100%; }
+.field-wallet { padding:5px 10px; color:var(--sl-text-gold, #ffe066); font-weight:800; font-size:11px; gap:6px; flex-shrink:0; }
+.field-tabs { gap:6px; flex-shrink:0; margin:8px 0; flex-wrap:wrap; }
+.field-tabs button:focus-visible,.field-cta:focus-visible { outline:3px solid #ffe066; outline-offset:2px; }
+.field-grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:10px; }
+.field-journal h3 { font:800 12px/1.25 'SproutLandsUI',monospace,sans-serif; margin:3px 0; color:var(--ink); }
+.field-journal .field-heading { font:800 12px/1.25 'SproutLandsUI',monospace,sans-serif; color:var(--ink); margin:4px 0 2px; }
+.field-journal p { margin:4px 0 8px; color:var(--muted); font-size:11px; line-height:1.35; }
+.field-card,.field-active,.field-receipt,.field-recovery { padding:10px 12px; }
+.field-card { display:flex; flex-direction:column; align-items:flex-start; }
+.field-pay { margin-top:auto; color:var(--gold); font-size:11px; font-weight:800; }
+.field-card button { margin-top:8px; width:100%; }
 .field-icon { width:20px; height:20px; object-fit:contain; image-rendering:pixelated; }
-.field-emblem { display:grid; place-items:center; width:46px; height:46px; margin-bottom:8px; background:#132b2a; border:1px solid #56735d; }
-.field-emblem img { width:32px; height:32px; }
+.field-emblem {
+  display:grid; place-items:center; width:46px; height:46px; margin-bottom:6px; flex-shrink:0;
+  background:url('assets/sprout_ui/slots/slot_large_dark.png') no-repeat center / 100% 100%;
+  image-rendering:pixelated;
+}
+.field-emblem img { width:28px; height:28px; }
 .field-active .field-cta { margin-left:auto; }
-.field-active progress { display:block; width:min(210px,100%); height:9px; accent-color:#badf84; }
-.field-route { align-items:baseline; margin-top:14px; padding-top:10px; border-top:1px solid #537263; font-size:12px; color:var(--muted); }
-.field-route strong { color:var(--gold); flex-shrink:0; }
-.field-tracker { display:flex; align-items:center; gap:6px; color:#352717; font-size:11px; }
+.field-active progress {
+  display:block; appearance:none; -webkit-appearance:none; width:min(220px,100%); height:16px; margin:4px 0;
+  border-style:solid; border-image-source:url('assets/sprout_ui/bars/bar_frame_empty_lg.png');
+  border-image-slice:3 4 3 4 fill; border-image-width:4px 6px 4px 6px; border-width:3px 5px;
+  background:transparent; image-rendering:pixelated; overflow:hidden;
+}
+.field-active progress::-webkit-progress-bar { background:transparent; }
+.field-active progress::-webkit-progress-value {
+  background:url('assets/sprout_ui/bars/bar_fill_green.png') no-repeat left center / 100% 100%;
+  image-rendering:pixelated;
+}
+.field-active progress::-moz-progress-bar {
+  background:url('assets/sprout_ui/bars/bar_fill_green.png') no-repeat left center / 100% 100%;
+  image-rendering:pixelated;
+}
+.field-recovery { margin-top:12px; }
+.field-recovery h3 { color:var(--sl-text-gold, #ffe066); }
+.field-recovery p { color:var(--sl-text-light, #fff6e5); }
+.field-route { align-items:baseline; margin-top:12px; padding:7px 12px; font-size:11px; color:#f2d9b1; flex-wrap:wrap; }
+.field-route strong { color:var(--sl-text-gold, #ffe066); flex-shrink:0; }
+.field-tracker { display:flex; align-items:center; gap:6px; color:#352717; font:700 10px/1.25 'SproutLandsUI',monospace,sans-serif; -webkit-font-smoothing:none; font-smooth:never; }
 .field-tracker strong,.field-tracker span { display:block; }
-.field-tracker img { width:20px; height:20px; }
+.field-tracker img { width:20px; height:20px; image-rendering:pixelated; }
 @media (max-height:540px) {
-  .field-journal { padding:12px; } .field-card { padding:10px; } .field-mast h2 { font-size:26px; }
-  .field-route { margin-top:9px; } .field-emblem { width:34px; height:34px; }
+  .field-journal { padding:2px 2px 8px; } .field-card { padding:8px 10px; } .field-mast h2 { font-size:14px; }
+  .field-route { margin-top:8px; } .field-emblem { width:38px; height:38px; } .field-emblem img { width:24px; height:24px; }
 }
 @media (max-width:650px) and (orientation:portrait) {
-  .field-grid { grid-template-columns:1fr; } .field-card { display:grid; grid-template-columns:auto 1fr; gap:2px 12px; }
+  .field-grid { grid-template-columns:1fr; } .field-card { display:grid; grid-template-columns:auto 1fr; gap:2px 10px; }
   .field-card .field-emblem { grid-row:span 3; } .field-card p,.field-card h3 { margin:0; } .field-card button { grid-column:1/-1; }
   .field-route,.field-active { flex-wrap:wrap; }
 }
 
-.atlas { display:flex; flex-direction:column; gap:9px; height:100%; min-height:0; padding:12px; background:#142d30; color:#ecedd7; font:13px/1.35 "Segoe UI",sans-serif; text-shadow:none; }
+.atlas { display:flex; flex-direction:column; gap:8px; height:100%; min-height:0; padding:4px 2px 6px; background:transparent; color:var(--sl-text-dark, #3b2316); font:11px/1.35 'SproutLandsUI',monospace,sans-serif; -webkit-font-smoothing:none; font-smooth:never; touch-action:pan-y; -webkit-overflow-scrolling:touch; }
 .atlas .field-mast { padding-bottom:6px; }
-.atlas .field-mast h2 { color:#f4edcf; }
-.atlas .field-wallet { color:#f4db92; }
-.atlas-layout { flex:1; min-height:0; display:grid; grid-template-columns:minmax(0,1fr) minmax(180px,24%); gap:10px; }
-.atlas-grid { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); grid-template-rows:repeat(5,minmax(0,1fr)); gap:2px; background:#375559; border:2px solid #466467; }
-.atlas-isle { position:relative; overflow:hidden; display:flex; align-items:center; justify-content:flex-end; flex-direction:column; padding:3px; background:#1a3943; color:#d6e5df; border:1px solid transparent; cursor:pointer; }
-.atlas-isle.owned { background:#264c4c; }
-.atlas-isle[aria-pressed=true],.atlas-isle:focus-visible { outline:2px solid #ffdc82; outline-offset:-2px; z-index:1; }
-.atlas-isle:hover { background:#335454; }
-.atlas-land { position:absolute; top:4%; left:50%; transform:translateX(-50%); height:75%; max-width:85%; object-fit:contain; image-rendering:pixelated; opacity:.67; }
+.atlas-layout { flex:1; min-height:0; display:grid; grid-template-columns:minmax(0,1fr) minmax(195px,26%); gap:10px; }
+.atlas-grid { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); grid-template-rows:repeat(5,minmax(0,1fr)); gap:2px; padding:3px; background-color:#163744; }
+.atlas-isle { position:relative; overflow:hidden; display:flex; align-items:center; justify-content:flex-end; flex-direction:column; padding:3px; background:#1e4b5c; color:#fff6e5; border:1px solid rgba(15,36,46,0.55); cursor:url('assets/sprout_ui/cursors/cursor_catpaw_pointing_2x.png') 8 4, pointer; }
+.atlas-isle.owned { background:#2b6574; }
+.atlas-isle[aria-pressed=true],.atlas-isle:focus-visible { outline:2px solid #ffe066; outline-offset:-2px; z-index:1; }
+.atlas-isle:hover { background:#387c8c; }
+.atlas-land { position:absolute; top:4%; left:50%; transform:translateX(-50%); height:75%; max-width:85%; object-fit:contain; image-rendering:pixelated; opacity:.72; }
 .atlas-isle.owned .atlas-land,.atlas-isle[aria-pressed=true] .atlas-land { opacity:1; }
-.atlas-coord,.atlas-status { position:absolute; top:3px; left:6px; color:#b4cfc7; font:700 9px/1 monospace; z-index:1; }
-.atlas-status { left:auto; right:6px; color:#ffe29b; }
-.atlas-name { position:relative; z-index:1; font:700 11px/1.15 "Segoe UI",sans-serif; background:#173138e8; color:#f3f0d9; padding:1px 4px; }
+.atlas-coord,.atlas-status { position:absolute; top:3px; left:6px; color:#d8ecf2; font:700 9px/1 'SproutLandsUI',monospace,sans-serif; text-shadow:-1px -1px 0 #1b1109, 1px -1px 0 #1b1109, -1px 1px 0 #1b1109, 1px 1px 0 #1b1109; z-index:1; }
+.atlas-status { left:auto; right:6px; color:#ffe066; }
+.atlas-name { position:relative; z-index:1; font:700 9px/1.15 'SproutLandsUI',monospace,sans-serif; background:rgba(36,22,13,0.86); color:#fff6e5; padding:1px 4px; border-radius:2px; }
 .atlas-isle div { position:relative; }
-.atlas-detail { overflow:auto; background:#233c37; padding:12px; border:1px solid #577361; }
-.atlas-detail h3 { font:24px/1.15 SproutLandsDisplay,monospace; margin:5px 0; }
-.atlas-detail small,.atlas-detail h4 { color:#b7e0bd; text-transform:uppercase; font-size:10px; letter-spacing:.08em; }
-.atlas-detail h4 { margin:12px 0 3px; padding-top:8px; border-top:1px solid #476257; }
-.atlas-detail p { color:#c6d5c9; margin:4px 0 7px; }
-.atlas-detail button { display:block; margin-top:5px; width:100%; }
+.atlas-detail { overflow:auto; padding:10px 12px; color:#3b2316; touch-action:pan-y; -webkit-overflow-scrolling:touch; overscroll-behavior:contain; }
+.atlas-detail h3 { font:800 13px/1.2 'SproutLandsUI',monospace,sans-serif; color:#3b2316; margin:4px 0; }
+.atlas-detail small,.atlas-detail h4 { color:#7a5438; text-transform:uppercase; font-size:10px; letter-spacing:.03em; font-weight:800; }
+.atlas-detail h4 { margin:10px 0 3px; padding-top:7px; border-top:1px solid rgba(92,58,36,0.3); }
+.atlas-detail p,.atlas-detail li { color:#5c3a24; margin:4px 0 6px; font-size:10px; line-height:1.35; }
+.atlas-detail button { display:inline-flex; margin-top:5px; width:100%; }
 .atlas-detail ul { list-style:none; margin:5px 0; padding:0; }
-.atlas-detail .found { color:#bce998; }
-.atlas footer { color:#c4d1be; font-size:11px; }
+.atlas-detail .found { color:#216b2b; font-weight:700; }
+.atlas footer { padding:5px 10px; color:#f2d9b1; font-size:10px; }
 
 #hud-root[data-portrait-journal=true] .modal-backdrop { padding:3px; }
 #hud-root[data-portrait-journal=true] .ledger-body { padding:3px; }
@@ -89,12 +100,20 @@
 #hud-root[data-portrait-journal=true] .field-journal { touch-action:pan-y; }
 #hud-root[data-portrait-journal=true] .field-active .field-cta { margin:0; }
 #hud-root[data-portrait-journal=true] .field-route strong { flex-shrink:1; }
-#hud-root[data-portrait-journal=true] .field-mast h2 { font-size:24px; }
+#hud-root[data-portrait-journal=true] .field-mast h2 { font-size:14px; }
+
+#hud-root[data-portrait-journal=true] .bestiary-shell { height:auto; min-height:100%; }
+#hud-root[data-portrait-journal=true] .bestiary-layout { display:flex; flex-direction:column; gap:8px; flex:none; }
+#hud-root[data-portrait-journal=true] .bestiary-list-pane { max-height:220px; min-height:120px; }
+#hud-root[data-portrait-journal=true] .bestiary-detail-pane { overflow:visible; }
+#hud-root[data-portrait-journal=true] .bestiary-summary-bar { font-size:10px; padding:6px 8px; gap:4px; }
+#hud-root[data-portrait-journal=true] .bestiary-controls-row { gap:4px; }
+#hud-root[data-portrait-journal=true] .bestiary-entry-row { padding:8px; }
 
 .ledger-page-select { display:none; }
 #hud-root[data-portrait-journal=true] .game-hotbar-layer,
 #hud-root[data-portrait-journal=true] .ledger-tab-strip { display:none !important; }
 #hud-root[data-portrait-journal=true] .ledger-page-select {
   display:block; flex:1; min-width:0; color:#37291d; background:#f6dfad;
-  border:1px solid #956a44; border-radius:3px; padding:5px; font:700 13px/1.2 system-ui,sans-serif;
+  border:1px solid #956a44; border-radius:3px; padding:5px; font:700 11px/1.2 'SproutLandsUI',monospace,sans-serif; -webkit-font-smoothing:none; font-smooth:never;
 }

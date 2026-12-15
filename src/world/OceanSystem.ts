@@ -1,6 +1,8 @@
 import Phaser from 'phaser';
 import type { WindState } from './WeatherSystem';
 
+const OCEAN_RT_KEY = '_ocean_rt';
+
 const OCEAN_FRAG_SHADER = `
 #ifdef GL_FRAGMENT_PRECISION_HIGH
 precision highp float;
@@ -13,19 +15,18 @@ uniform float uTime;
 uniform vec2 uCamPos;
 uniform vec2 uCamSize;
 uniform vec2 uWindDir;
+uniform vec2 uWindPerp;
 uniform float uWindSpeed;
 uniform float uNightFactor;
+uniform float uDayVis;
 
 void main() {
   vec2 screenUv = vec2(gl_FragCoord.x / max(1.0, resolution.x), 1.0 - gl_FragCoord.y / max(1.0, resolution.y));
   vec2 worldPos = uCamPos + screenUv * uCamSize;
 
-  vec2 wDir = length(uWindDir) > 0.001 ? normalize(uWindDir) : vec2(1.0, 0.25);
-  vec2 wPerp = vec2(-wDir.y, wDir.x);
-
   // Subtle low-frequency swell tinting behind the cellular water pattern
-  float swell = sin(dot(worldPos, wDir) * 0.022 - uTime * (0.65 + uWindSpeed * 0.45)) * 0.5
-              + cos(dot(worldPos, wPerp) * 0.018 + uTime * 0.4) * 0.5;
+  float swell = sin(dot(worldPos, uWindDir) * 0.022 - uTime * (0.65 + uWindSpeed * 0.45)) * 0.5
+              + cos(dot(worldPos, uWindPerp) * 0.018 + uTime * 0.4) * 0.5;
   vec3 baseWater = vec3(0.19215686, 0.66274510, 0.93333333);
   vec3 deepWater = vec3(0.125, 0.505, 0.785);
   vec3 col = mix(deepWater, baseWater, smoothstep(-0.85, 0.85, swell));
@@ -36,7 +37,7 @@ void main() {
     vec3(3.0, -1.0, 1.0),
     vec3(1.0, -1.0, -1.0)
   );
-  vec2 waterUv = (worldPos + wDir * (uTime * 4.5 * uWindSpeed)) / 180.0;
+  vec2 waterUv = (worldPos + uWindDir * (uTime * 4.5 * uWindSpeed)) / 180.0;
   vec4 k = vec4(uTime * 0.8);
   k.xy = waterUv * 7.0;
   float val1 = length(0.5 - fract(k.xyw *= m * 0.5));
@@ -47,7 +48,7 @@ void main() {
   float surfaceNet = (c2 * c2 * c2 * cellMin) * 3.0;
 
   // Additional deeper underwater caustics layer
-  vec2 subUv = (worldPos - wPerp * (uTime * 3.0)) / 135.0;
+  vec2 subUv = (worldPos - uWindPerp * (uTime * 3.0)) / 135.0;
   vec4 k2 = vec4(uTime * 0.52 + 3.7);
   k2.xy = subUv * 5.5;
   float s1 = length(0.5 - fract(k2.xyw *= m * 0.5));
@@ -57,8 +58,7 @@ void main() {
   float extraCaustic = subPow * 1.4;
 
   // Combine deeper cyan caustics + bright surface cellular highlights, dimmed softly at night
-  float dayVis = 1.0 - uNightFactor * 0.42;
-  col += vec3(0.14, 0.44, 0.56) * extraCaustic * dayVis;
+  col += vec3(0.14, 0.44, 0.56) * extraCaustic * uDayVis;
   col += vec3(surfaceNet) * (0.95 - uNightFactor * 0.35);
 
   gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
@@ -95,6 +95,7 @@ interface SplashDroplet {
 export class OceanSystem {
   private scene: Phaser.Scene;
   private shaderObj?: Phaser.GameObjects.Shader;
+  private oceanImg?: Phaser.GameObjects.Image;
   private fallbackGfx?: Phaser.GameObjects.Graphics;
   private rippleGfx: Phaser.GameObjects.Graphics;
   private splashGfx: Phaser.GameObjects.Graphics;
@@ -104,8 +105,10 @@ export class OceanSystem {
   private ripplesDirty = false;
   private dropletsDirty = false;
 
-  private lastVw = -1;
-  private lastVh = -1;
+  private lastRtW = -1;
+  private lastRtH = -1;
+  private lastFallbackW = -1;
+  private lastFallbackH = -1;
   private lastCamSizeX = -1;
   private lastCamSizeY = -1;
   private lastWindX = NaN;
@@ -120,17 +123,13 @@ export class OceanSystem {
     const h = Math.max(200, scene.scale.height);
 
     if (scene.game.renderer instanceof Phaser.Renderer.WebGL.WebGLRenderer) {
-      const baseShader = new Phaser.Display.BaseShader('ocean_waves', OCEAN_FRAG_SHADER, undefined, {
-        uTime: { type: '1f', value: 0 },
-        uCamPos: { type: '2f', value: { x: 0, y: 0 } },
-        uCamSize: { type: '2f', value: { x: 512, y: 288 } },
-        uWindDir: { type: '2f', value: { x: 1, y: 0.25 } },
-        uWindSpeed: { type: '1f', value: 1 },
-        uNightFactor: { type: '1f', value: 0 },
-      });
-      this.shaderObj = scene.add
-        .shader(baseShader, w / 2, h / 2, w, h)
+      const rtW = Math.max(160, Math.ceil(w * 0.5));
+      const rtH = Math.max(100, Math.ceil(h * 0.5));
+      this.createShaderTarget(rtW, rtH);
+      this.oceanImg = scene.add
+        .image(w / 2, h / 2, OCEAN_RT_KEY)
         .setOrigin(0.5, 0.5)
+        .setFlipY(true)
         .setScrollFactor(0)
         .setDepth(0.35);
     } else {
@@ -139,6 +138,39 @@ export class OceanSystem {
 
     this.rippleGfx = scene.add.graphics().setDepth(0.85);
     this.splashGfx = scene.add.graphics().setDepth(5200);
+  }
+
+  private createShaderTarget(rtW: number, rtH: number): void {
+    this.shaderObj?.destroy();
+    if (this.scene.textures.exists(OCEAN_RT_KEY)) {
+      this.scene.textures.remove(OCEAN_RT_KEY);
+    }
+    const baseShader = new Phaser.Display.BaseShader('ocean_waves', OCEAN_FRAG_SHADER, undefined, {
+      uTime: { type: '1f', value: 0 },
+      uCamPos: { type: '2f', value: { x: 0, y: 0 } },
+      uCamSize: { type: '2f', value: { x: 512, y: 288 } },
+      uWindDir: { type: '2f', value: { x: 0.9701, y: 0.2425 } },
+      uWindPerp: { type: '2f', value: { x: -0.2425, y: 0.9701 } },
+      uWindSpeed: { type: '1f', value: 1 },
+      uNightFactor: { type: '1f', value: 0 },
+      uDayVis: { type: '1f', value: 1 },
+    });
+    this.shaderObj = this.scene.add
+      .shader(baseShader, rtW / 2, rtH / 2, rtW, rtH)
+      .setOrigin(0.5, 0.5);
+    this.shaderObj.setUniform('resolution.value.x', rtW);
+    this.shaderObj.setUniform('resolution.value.y', rtH);
+    this.shaderObj.setRenderToTexture(OCEAN_RT_KEY);
+    const rtTex = this.scene.textures.get(OCEAN_RT_KEY);
+    rtTex?.setFilter(Phaser.Textures.FilterMode.LINEAR);
+    this.lastRtW = rtW;
+    this.lastRtH = rtH;
+    this.lastCamSizeX = -1;
+    this.lastCamSizeY = -1;
+    this.lastWindX = NaN;
+    this.lastWindY = NaN;
+    this.lastWindSpeed = NaN;
+    this.lastNightFactor = NaN;
   }
 
   public spawnRipple(x: number, y: number, maxRadius = 10, alpha = 0.5): void {
@@ -194,20 +226,17 @@ export class OceanSystem {
     const vw = Math.max(320, this.scene.scale.width);
     const vh = Math.max(200, this.scene.scale.height);
 
-    if (this.shaderObj) {
-      if (this.shaderObj.width !== vw || this.shaderObj.height !== vh) {
-        this.shaderObj.setSize(vw, vh);
+    if (this.shaderObj && this.oceanImg) {
+      const rtW = Math.max(160, Math.ceil(vw * 0.5));
+      const rtH = Math.max(100, Math.ceil(vh * 0.5));
+      if (rtW !== this.lastRtW || rtH !== this.lastRtH) {
+        this.createShaderTarget(rtW, rtH);
+        this.oceanImg.setTexture(OCEAN_RT_KEY);
       }
-      this.shaderObj.setPosition(vw / 2, vh / 2).setScale(1 / cam.zoom);
+      this.oceanImg
+        .setPosition(vw / 2, vh / 2)
+        .setScale(vw / (rtW * cam.zoom), vh / (rtH * cam.zoom));
 
-      if (vw !== this.lastVw) {
-        this.lastVw = vw;
-        this.shaderObj.setUniform('resolution.value.x', vw);
-      }
-      if (vh !== this.lastVh) {
-        this.lastVh = vh;
-        this.shaderObj.setUniform('resolution.value.y', vh);
-      }
       this.shaderObj.setUniform('uTime.value', tSec);
       this.shaderObj.setUniform('uCamPos.value.x', cam.worldView.x);
       this.shaderObj.setUniform('uCamPos.value.y', cam.worldView.y);
@@ -219,13 +248,16 @@ export class OceanSystem {
         this.lastCamSizeY = cam.worldView.height;
         this.shaderObj.setUniform('uCamSize.value.y', cam.worldView.height);
       }
-      if (wind.dirX !== this.lastWindX) {
+      if (wind.dirX !== this.lastWindX || wind.dirY !== this.lastWindY) {
         this.lastWindX = wind.dirX;
-        this.shaderObj.setUniform('uWindDir.value.x', wind.dirX);
-      }
-      if (wind.dirY !== this.lastWindY) {
         this.lastWindY = wind.dirY;
-        this.shaderObj.setUniform('uWindDir.value.y', wind.dirY);
+        const len = Math.hypot(wind.dirX, wind.dirY);
+        const nx = len > 0.001 ? wind.dirX / len : 0.9701425;
+        const ny = len > 0.001 ? wind.dirY / len : 0.2425356;
+        this.shaderObj.setUniform('uWindDir.value.x', nx);
+        this.shaderObj.setUniform('uWindDir.value.y', ny);
+        this.shaderObj.setUniform('uWindPerp.value.x', -ny);
+        this.shaderObj.setUniform('uWindPerp.value.y', nx);
       }
       if (wind.strength !== this.lastWindSpeed) {
         this.lastWindSpeed = wind.strength;
@@ -234,11 +266,16 @@ export class OceanSystem {
       if (nightFactor !== this.lastNightFactor) {
         this.lastNightFactor = nightFactor;
         this.shaderObj.setUniform('uNightFactor.value', nightFactor);
+        this.shaderObj.setUniform('uDayVis.value', 1.0 - nightFactor * 0.42);
       }
     } else if (this.fallbackGfx) {
-      this.fallbackGfx.clear();
-      this.fallbackGfx.fillStyle(0x2d7798, 1);
-      this.fallbackGfx.fillRect(0, 0, vw, vh);
+      if (vw !== this.lastFallbackW || vh !== this.lastFallbackH) {
+        this.lastFallbackW = vw;
+        this.lastFallbackH = vh;
+        this.fallbackGfx.clear();
+        this.fallbackGfx.fillStyle(0x2d7798, 1);
+        this.fallbackGfx.fillRect(0, 0, vw, vh);
+      }
     }
 
     if (this.ripples.length > 0 || this.ripplesDirty) {
@@ -284,7 +321,11 @@ export class OceanSystem {
   }
 
   public destroy(): void {
+    this.oceanImg?.destroy();
     this.shaderObj?.destroy();
+    if (this.scene.textures.exists(OCEAN_RT_KEY)) {
+      this.scene.textures.remove(OCEAN_RT_KEY);
+    }
     this.fallbackGfx?.destroy();
     this.rippleGfx.destroy();
     this.splashGfx.destroy();

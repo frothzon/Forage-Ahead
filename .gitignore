@@ -8,4 +8,8 @@ qa-artifacts/
 /release/forage-ahead-itch-kit.zip
 /release/itch-kit/*.zip
 /release/itch-kit/*.tar.gz
+/release/itch-kit/*.mp4
+/release/itch-kit/*.png
+/release/itch-kit/*.jpg
+/release/itch-kit/screenshots/
 /release/**/*.partial

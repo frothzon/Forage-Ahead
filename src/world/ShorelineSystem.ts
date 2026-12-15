@@ -8,21 +8,21 @@ const CHUNK_PX = CHUNK_TILES * TILE_PX;
 const PAD_PX = 12; // Margin around each chunk so shoreline glow/waves never clip at chunk borders
 const TEX_PX = CHUNK_PX + PAD_PX * 2;
 const MAX_DIST = 11;
+const ATLAS_COLS = 16;
+const ATLAS_SLOTS_PER_PAGE = ATLAS_COLS * ATLAS_COLS; // 256 chunks per 1920x1920 atlas (<= 2048 mobile safe)
+const ATLAS_PX = ATLAS_COLS * TEX_PX;
 
 interface ShoreChunk {
   cx: number;
   cy: number;
   baseX: number;
   baseY: number;
-  shallowKey: string;
-  innerFoamKey: string;
-  outerFoamKey: string;
-  glintKey: string;
   shallowImg: Phaser.GameObjects.Image;
   innerFoamImg: Phaser.GameObjects.Image;
   outerFoamImg: Phaser.GameObjects.Image;
   glintImg: Phaser.GameObjects.Image;
   phase: number;
+  lastGlintTint: number;
 }
 
 function shallowColorForBiome(biome: TerrainType): {
@@ -108,6 +108,7 @@ export class ShorelineSystem {
   private readonly scene: Phaser.Scene;
   private readonly alphaCache = new TilesetAlphaCache();
   private readonly chunks: ShoreChunk[] = [];
+  private readonly atlasKeys: string[] = [];
 
   constructor(scene: Phaser.Scene) {
     this.scene = scene;
@@ -120,7 +121,7 @@ export class ShorelineSystem {
   ): void {
     this.clear();
 
-    // Find which 28x28 chunks contain any land tiles
+    // Find which 6x6 chunks contain both land and at least one water tile in their padded footprint
     const chunkCoords = new Map<string, { cx: number; cy: number; biome: TerrainType }>();
     for (let ty = 0; ty < worldTiles; ty++) {
       const row = terrainGrid[ty];
@@ -130,15 +131,100 @@ export class ShorelineSystem {
         const cx = Math.floor(tx / CHUNK_TILES);
         const cy = Math.floor(ty / CHUNK_TILES);
         const key = `${cx},${cy}`;
-        if (!chunkCoords.has(key)) {
+        if (chunkCoords.has(key)) continue;
+
+        // Skip interior land-only chunks whose [-1..CHUNK_TILES] padded footprint has no water
+        let touchesWater = false;
+        const x0 = cx * CHUNK_TILES - 1;
+        const y0 = cy * CHUNK_TILES - 1;
+        for (let py = y0; py <= y0 + CHUNK_TILES + 1 && !touchesWater; py++) {
+          if (py < 0 || py >= worldTiles) {
+            touchesWater = true;
+            break;
+          }
+          const pRow = terrainGrid[py];
+          for (let px = x0; px <= x0 + CHUNK_TILES + 1; px++) {
+            if (px < 0 || px >= worldTiles || !isLand(pRow[px])) {
+              touchesWater = true;
+              break;
+            }
+          }
+        }
+        if (touchesWater) {
           chunkCoords.set(key, { cx, cy, biome: b });
         }
       }
     }
 
+    if (chunkCoords.size === 0) return;
+
     const landMask = new Uint8Array(TEX_PX * TEX_PX);
     const distField = new Uint8Array(TEX_PX * TEX_PX);
     const bfsQueue = new Int32Array(TEX_PX * TEX_PX);
+
+    // Scratch ImageData buffers reused across all coastal chunks (zero per-chunk allocation)
+    const scratchCanvas = typeof document !== 'undefined' ? document.createElement('canvas') : null;
+    const scratchCtx = scratchCanvas ? scratchCanvas.getContext('2d') : null;
+    if (!scratchCtx) return;
+    const sImgData = scratchCtx.createImageData(TEX_PX, TEX_PX);
+    const iImgData = scratchCtx.createImageData(TEX_PX, TEX_PX);
+    const oImgData = scratchCtx.createImageData(TEX_PX, TEX_PX);
+    const gImgData = scratchCtx.createImageData(TEX_PX, TEX_PX);
+    const sData = sImgData.data;
+    const iData = iImgData.data;
+    const oData = oImgData.data;
+    const gData = gImgData.data;
+
+    interface AtlasPage {
+      shallowKey: string;
+      innerFoamKey: string;
+      outerFoamKey: string;
+      glintKey: string;
+      shallowTex: Phaser.Textures.CanvasTexture;
+      innerTex: Phaser.Textures.CanvasTexture;
+      outerTex: Phaser.Textures.CanvasTexture;
+      glintTex: Phaser.Textures.CanvasTexture;
+      sCtx: CanvasRenderingContext2D;
+      iCtx: CanvasRenderingContext2D;
+      oCtx: CanvasRenderingContext2D;
+      gCtx: CanvasRenderingContext2D;
+    }
+    const pages: AtlasPage[] = [];
+    const getOrCreatePage = (pageIdx: number): AtlasPage | null => {
+      if (pages[pageIdx]) return pages[pageIdx];
+      const shallowKey = `_shore_atlas_sh_${pageIdx}`;
+      const innerFoamKey = `_shore_atlas_fi_${pageIdx}`;
+      const outerFoamKey = `_shore_atlas_fo_${pageIdx}`;
+      const glintKey = `_shore_atlas_gl_${pageIdx}`;
+      if (this.scene.textures.exists(shallowKey)) this.scene.textures.remove(shallowKey);
+      if (this.scene.textures.exists(innerFoamKey)) this.scene.textures.remove(innerFoamKey);
+      if (this.scene.textures.exists(outerFoamKey)) this.scene.textures.remove(outerFoamKey);
+      if (this.scene.textures.exists(glintKey)) this.scene.textures.remove(glintKey);
+      const shallowTex = this.scene.textures.createCanvas(shallowKey, ATLAS_PX, ATLAS_PX);
+      const innerTex = this.scene.textures.createCanvas(innerFoamKey, ATLAS_PX, ATLAS_PX);
+      const outerTex = this.scene.textures.createCanvas(outerFoamKey, ATLAS_PX, ATLAS_PX);
+      const glintTex = this.scene.textures.createCanvas(glintKey, ATLAS_PX, ATLAS_PX);
+      if (!shallowTex || !innerTex || !outerTex || !glintTex) return null;
+      this.atlasKeys.push(shallowKey, innerFoamKey, outerFoamKey, glintKey);
+      const page: AtlasPage = {
+        shallowKey,
+        innerFoamKey,
+        outerFoamKey,
+        glintKey,
+        shallowTex,
+        innerTex,
+        outerTex,
+        glintTex,
+        sCtx: shallowTex.getContext(),
+        iCtx: innerTex.getContext(),
+        oCtx: outerTex.getContext(),
+        gCtx: glintTex.getContext(),
+      };
+      pages[pageIdx] = page;
+      return page;
+    };
+
+    let slotCounter = 0;
 
     for (const { cx, cy, biome } of chunkCoords.values()) {
       landMask.fill(0);
@@ -217,39 +303,12 @@ export class ShorelineSystem {
         }
       }
 
-      // 3. Bake 3 contour-hugging CanvasTextures for this chunk:
-      //    - shallow: soft turquoise glow radiating 1..10px from exact land pixels
-      //    - innerFoam: crisp white lapping seafoam hugging 1..3px right up to the non-transparent beach pixels
-      //    - outerFoam: secondary lacy surf crest at 4..7px from the beach
+      // 3. Bake contour-hugging layers into scratch buffers, then pack into shared atlas pages
       const { shallowRgb, foamRgb } = shallowColorForBiome(biome);
-      const shallowKey = `_shore_sh_${cx}_${cy}`;
-      const innerFoamKey = `_shore_fi_${cx}_${cy}`;
-      const outerFoamKey = `_shore_fo_${cx}_${cy}`;
-      const glintKey = `_shore_gl_${cx}_${cy}`;
-
-      if (this.scene.textures.exists(shallowKey)) this.scene.textures.remove(shallowKey);
-      if (this.scene.textures.exists(innerFoamKey)) this.scene.textures.remove(innerFoamKey);
-      if (this.scene.textures.exists(outerFoamKey)) this.scene.textures.remove(outerFoamKey);
-      if (this.scene.textures.exists(glintKey)) this.scene.textures.remove(glintKey);
-
-      const shallowTex = this.scene.textures.createCanvas(shallowKey, TEX_PX, TEX_PX);
-      const innerTex = this.scene.textures.createCanvas(innerFoamKey, TEX_PX, TEX_PX);
-      const outerTex = this.scene.textures.createCanvas(outerFoamKey, TEX_PX, TEX_PX);
-      const glintTex = this.scene.textures.createCanvas(glintKey, TEX_PX, TEX_PX);
-      if (!shallowTex || !innerTex || !outerTex || !glintTex) continue;
-
-      const sCtx = shallowTex.getContext();
-      const iCtx = innerTex.getContext();
-      const oCtx = outerTex.getContext();
-      const gCtx = glintTex.getContext();
-      const sImgData = sCtx.createImageData(TEX_PX, TEX_PX);
-      const iImgData = iCtx.createImageData(TEX_PX, TEX_PX);
-      const oImgData = oCtx.createImageData(TEX_PX, TEX_PX);
-      const gImgData = gCtx.createImageData(TEX_PX, TEX_PX);
-      const sData = sImgData.data;
-      const iData = iImgData.data;
-      const oData = oImgData.data;
-      const gData = gImgData.data;
+      sData.fill(0);
+      iData.fill(0);
+      oData.fill(0);
+      gData.fill(0);
 
       let hasShore = false;
       for (let y = 0; y < TEX_PX; y++) {
@@ -313,31 +372,38 @@ export class ShorelineSystem {
         }
       }
 
-      if (!hasShore) {
-        if (this.scene.textures.exists(shallowKey)) this.scene.textures.remove(shallowKey);
-        if (this.scene.textures.exists(innerFoamKey)) this.scene.textures.remove(innerFoamKey);
-        if (this.scene.textures.exists(outerFoamKey)) this.scene.textures.remove(outerFoamKey);
-        if (this.scene.textures.exists(glintKey)) this.scene.textures.remove(glintKey);
-        continue;
-      }
+      if (!hasShore) continue;
 
-      sCtx.putImageData(sImgData, 0, 0);
-      iCtx.putImageData(iImgData, 0, 0);
-      oCtx.putImageData(oImgData, 0, 0);
-      gCtx.putImageData(gImgData, 0, 0);
-      shallowTex.refresh();
-      innerTex.refresh();
-      outerTex.refresh();
-      glintTex.refresh();
+      const pageIdx = Math.floor(slotCounter / ATLAS_SLOTS_PER_PAGE);
+      const localSlot = slotCounter % ATLAS_SLOTS_PER_PAGE;
+      slotCounter++;
+      const page = getOrCreatePage(pageIdx);
+      if (!page) continue;
+
+      const col = localSlot % ATLAS_COLS;
+      const row = Math.floor(localSlot / ATLAS_COLS);
+      const ox = col * TEX_PX;
+      const oy = row * TEX_PX;
+      const frameName = `f_${cx}_${cy}`;
+
+      page.sCtx.putImageData(sImgData, ox, oy);
+      page.iCtx.putImageData(iImgData, ox, oy);
+      page.oCtx.putImageData(oImgData, ox, oy);
+      page.gCtx.putImageData(gImgData, ox, oy);
+
+      page.shallowTex.add(frameName, 0, ox, oy, TEX_PX, TEX_PX);
+      page.innerTex.add(frameName, 0, ox, oy, TEX_PX, TEX_PX);
+      page.outerTex.add(frameName, 0, ox, oy, TEX_PX, TEX_PX);
+      page.glintTex.add(frameName, 0, ox, oy, TEX_PX, TEX_PX);
 
       const worldX = cx * CHUNK_PX - PAD_PX;
       const worldY = cy * CHUNK_PX - PAD_PX;
 
-      const shallowImg = this.scene.add.image(worldX, worldY, shallowKey).setOrigin(0, 0).setDepth(0.62);
-      const outerFoamImg = this.scene.add.image(worldX, worldY, outerFoamKey).setOrigin(0, 0).setDepth(0.84);
-      const innerFoamImg = this.scene.add.image(worldX, worldY, innerFoamKey).setOrigin(0, 0).setDepth(0.88);
+      const shallowImg = this.scene.add.image(worldX, worldY, page.shallowKey, frameName).setOrigin(0, 0).setDepth(0.62);
+      const outerFoamImg = this.scene.add.image(worldX, worldY, page.outerFoamKey, frameName).setOrigin(0, 0).setDepth(0.84);
+      const innerFoamImg = this.scene.add.image(worldX, worldY, page.innerFoamKey, frameName).setOrigin(0, 0).setDepth(0.88);
       const glintImg = this.scene.add
-        .image(worldX, worldY, glintKey)
+        .image(worldX, worldY, page.glintKey, frameName)
         .setOrigin(0, 0)
         .setDepth(0.89)
         .setBlendMode(Phaser.BlendModes.ADD);
@@ -347,17 +413,22 @@ export class ShorelineSystem {
         cy,
         baseX: worldX,
         baseY: worldY,
-        shallowKey,
-        innerFoamKey,
-        outerFoamKey,
-        glintKey,
         shallowImg,
         innerFoamImg,
         outerFoamImg,
         glintImg,
         // World-position phase offset so surf precesses smoothly across each island edge
         phase: (worldX * 0.011 + worldY * 0.0085),
+        lastGlintTint: 0xffffff,
       });
+    }
+
+    // Upload each atlas page to WebGL once
+    for (const page of pages) {
+      page.shallowTex.refresh();
+      page.innerTex.refresh();
+      page.outerTex.refresh();
+      page.glintTex.refresh();
     }
   }
 
@@ -371,14 +442,18 @@ export class ShorelineSystem {
     const nightClamped = Math.max(0, Math.min(1, nightFactor));
     const nightDim = 1 - nightClamped * 0.42;
     const glintTint = nightClamped > 0.45 ? 0x9ed8ff : 0xfff6d6;
+    const camLeft = camView.x - 32;
+    const camRight = camView.right + 32;
+    const camTop = camView.y - 32;
+    const camBottom = camView.bottom + 32;
 
     for (let i = 0; i < this.chunks.length; i++) {
       const ch = this.chunks[i];
       const vis =
-        ch.baseX + TEX_PX >= camView.x - 32 &&
-        ch.baseX <= camView.right + 32 &&
-        ch.baseY + TEX_PX >= camView.y - 32 &&
-        ch.baseY <= camView.bottom + 32;
+        ch.baseX + TEX_PX >= camLeft &&
+        ch.baseX <= camRight &&
+        ch.baseY + TEX_PX >= camTop &&
+        ch.baseY <= camBottom;
 
       if (ch.shallowImg.visible !== vis) {
         ch.shallowImg.setVisible(vis);
@@ -416,8 +491,11 @@ export class ShorelineSystem {
       const reflectCrest = Math.pow((Math.sin(tSec * waveSpeed * 1.35 + ch.phase + 0.6) + 1) * 0.5, 2.6);
       ch.glintImg
         .setPosition(ch.baseX + jiggleX * 1.05, ch.baseY + jiggleY * 1.05)
-        .setTint(glintTint)
         .setAlpha(reflectCrest * (nightClamped > 0.45 ? 0.42 : 0.68));
+      if (ch.lastGlintTint !== glintTint) {
+        ch.lastGlintTint = glintTint;
+        ch.glintImg.setTint(glintTint);
+      }
     }
   }
 
@@ -427,12 +505,12 @@ export class ShorelineSystem {
       ch.innerFoamImg.destroy();
       ch.outerFoamImg.destroy();
       ch.glintImg.destroy();
-      if (this.scene.textures.exists(ch.shallowKey)) this.scene.textures.remove(ch.shallowKey);
-      if (this.scene.textures.exists(ch.innerFoamKey)) this.scene.textures.remove(ch.innerFoamKey);
-      if (this.scene.textures.exists(ch.outerFoamKey)) this.scene.textures.remove(ch.outerFoamKey);
-      if (this.scene.textures.exists(ch.glintKey)) this.scene.textures.remove(ch.glintKey);
     }
     this.chunks.length = 0;
+    for (const key of this.atlasKeys) {
+      if (this.scene.textures.exists(key)) this.scene.textures.remove(key);
+    }
+    this.atlasKeys.length = 0;
   }
 
   public destroy(): void {

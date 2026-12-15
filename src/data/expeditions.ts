@@ -18,9 +18,9 @@ export interface FieldOrder {
 
 const orders = [
   { id: 'timber', title: 'Supplies for the jetty', patron: 'Dock crew', icon: 'wood', metric: 'resourcesGathered', action: 'Harvest resource nodes', goal: 5 },
-  { id: 'samples', title: 'Surveyor’s samples', patron: 'Cartographers', icon: 'stone', metric: 'resourcesGathered', action: 'Harvest resource nodes', goal: 7 },
+  { id: 'samples', title: "Surveyor's samples", patron: 'Cartographers', icon: 'stone', metric: 'resourcesGathered', action: 'Harvest resource nodes', goal: 7 },
   { id: 'provisions', title: 'The smokehouse order', patron: 'Harbor kitchen', icon: 'compass', metric: 'fishCaught', action: 'Catch fish', goal: 2 },
-  { id: 'workshop', title: 'Workshop requisition', patron: 'Artisans’ guild', icon: 'craft', metric: 'itemsCrafted', action: 'Finish crafts', goal: 2 },
+  { id: 'workshop', title: 'Workshop requisition', patron: "Artisans' guild", icon: 'craft', metric: 'itemsCrafted', action: 'Finish crafts', goal: 2 },
   { id: 'outpost', title: 'Outpost foundations', patron: 'Island settlers', icon: 'map', metric: 'structuresBuilt', action: 'Place structures', goal: 1 },
   { id: 'patrol', title: 'Trail patrol', patron: 'Island wardens', icon: 'sword', metric: 'totalKills', action: 'Defeat monsters', goal: 2 },
   { id: 'escort', title: 'Clear the trade route', patron: 'Merchant fleet', icon: 'sword', metric: 'totalKills', action: 'Defeat monsters', goal: 3 },
@@ -45,7 +45,7 @@ export interface ExpeditionLog {
 }
 
 export const FIELD_KIT = [
-  { id: 'satchel', name: 'Collector’s clasp', icon: 'gem', effect: '+8 pickup radius per rank' },
+  { id: 'satchel', name: "Collector's clasp", icon: 'gem', effect: '+8 pickup radius per rank' },
   { id: 'canteen', name: 'Trail canteen', icon: 'energy', effect: '+8 maximum energy per rank' },
   { id: 'bracers', name: 'Work gloves', icon: 'wood', effect: '+2 gathering power per rank' },
 ] as const;
