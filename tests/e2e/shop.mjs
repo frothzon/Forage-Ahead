@@ -70,6 +70,7 @@ try {
     const tap = id => page.locator('[data-shop="'+id+'"]').tap();
     await page.screenshot({path:'qa-artifacts/'+os+'-hud.png'});
     await shop.tap();
+    assert.equal(await page.locator('.hud-dock-light:visible').filter({hasText:/farmer.s cottage/i}).count(), 0);
     // Unpublished store products leave Restore and voluntary videos accessible.
     for (const id of ['forage_heart', 'forage_spring']) {
       const buy = page.locator('[data-shop="' + id + '"]');
@@ -139,9 +140,12 @@ try {
     await tap('restore');
     assert.equal(await page.locator('[data-shop="forage_spring"]').textContent(),'Owned');
     await page.locator('[data-exit]').tap(); await shop.waitFor({state:'visible'});
-    for (const [width, height] of [[568,320], [844,390], [1024,768]]) {
+    for (const [width, height] of [[568,320], [667,375], [844,390], [932,430], [390,844], [1024,768]]) {
       await page.setViewportSize({ width, height });
       await page.waitForTimeout(220);
+      const hit = await shop.boundingBox();
+      assert.ok(hit && hit.height >= 44 && hit.width >= 44, os + width + JSON.stringify(hit));
+      if (width === 568 || width === 390) await page.screenshot({path:'qa-artifacts/'+os+'-hud-'+width+'.png'});
       await shop.tap();
       await page.locator('[data-exit]').tap();
     }

@@ -1,3 +1,10 @@
+/* The surrounding HUD scales as a unit on small screens. */
+#hud-top-nav #hud-shop-btn {
+  min-width:var(--shop-tap-size, 45px);
+  min-height:var(--shop-tap-size, 45px);
+  font-size:clamp(12px, calc(var(--shop-tap-size, 45px) * 0.22), 24px);
+  touch-action:manipulation;
+}
 .island-shop {
   position:absolute; inset:0; display:grid; place-items:center; background:#0e201fd9;
   padding:max(6px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right)) max(6px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left));

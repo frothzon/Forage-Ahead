@@ -559,6 +559,7 @@ export class HudController {
     this.root.dataset.portraitJournal = String(portraitJournal);
     const scale = this.activeModal !== 'shop' && !portraitJournal && (vw < 1150 || vh < 540) ? Math.min(1, vw / 1150, vh / 540) : 1;
     this.hudScale = scale;
+    if (nativeShop) this.root.style.setProperty('--shop-tap-size', Math.ceil(45 / scale) + 'px');
     if (scale < 0.999) {
       this.root.style.inset = 'auto';
       this.root.style.top = '0';
@@ -2837,6 +2838,10 @@ export class HudController {
   }
 
   private renderBanners(): void {
+    if (this.activeModal === 'shop') {
+      this.bannerLayer.replaceChildren();
+      return;
+    }
     let html = '';
     if (this.bossInfo) {
       const bpct = Math.max(0, Math.min(100, (this.bossInfo.hp / this.bossInfo.maxHp) * 100));
