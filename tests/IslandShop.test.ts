@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import type { Transaction } from '@capgo/native-purchases';
 import { GameState } from '../src/core/GameState';
 import { entitled } from '../src/core/IslandShop';
@@ -8,6 +8,44 @@ const play = { ...purchase, purchaseState: '1', purchaseToken: 'token' } as Tran
 const apple = { ...purchase, jwsRepresentation: 'verified-payload' } as Transaction;
 
 describe('Island shop ownership', () => {
+  it('previews both stats without billing, stacking or persisting temporary capacity', () => {
+    vi.useFakeTimers();
+    const memory = new Map<string, string>();
+    vi.stubGlobal('localStorage', {
+      getItem: (key: string) => memory.get(key) ?? null,
+      setItem: (key: string, value: string) => memory.set(key, value),
+      removeItem: (key: string) => memory.delete(key),
+    });
+    try {
+      const state = new GameState();
+      state.reset('Gladiator');
+      const hp = state.getMaxHp(), energy = state.getMaxEnergy();
+      state.previewElixirs();
+      expect(state.previewSeconds).toBe(120);
+      expect(state.hasUpgrade('forage_heart')).toBe(false);
+      expect(state.hasUpgrade('forage_spring')).toBe(false);
+      expect(state.getMaxHp()).toBe(hp + 10);
+      expect(state.getMaxEnergy()).toBe(energy + 10);
+      state.hp = hp + 10;
+      state.energy = energy + 10;
+      state.save();
+      const loaded = new GameState();
+      expect(loaded.load()).toBe(true);
+      expect([loaded.hp, loaded.energy, loaded.previewSeconds]).toEqual([hp, energy, 0]);
+      state.setStoreUpgrades(['forage_heart']);
+      expect(state.getMaxHp()).toBe(hp + 10);
+      vi.advanceTimersByTime(120_000);
+      expect([state.previewSeconds, state.hp, state.energy]).toEqual([0, hp + 10, energy]);
+      expect(state.hasUpgrade('forage_heart')).toBe(true);
+      state.previewElixirs();
+      state.reset('Beastmaster');
+      expect(state.previewSeconds).toBe(0);
+    } finally {
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('requires a completed Play purchase with a token', () => {
     expect(entitled(play, 'android')).toBe(true);
     expect(entitled({ ...play, purchaseState: '2' }, 'android')).toBe(false);

@@ -33,3 +33,9 @@ During the unsigned archive step, Xcode can add linker-signed placeholders to th
 Run `npm test -- --maxWorkers=3 --minWorkers=1`. While dist still contains the exact store build, use Python 3.11 or newer to run `python scripts/verify-mobile.py <signed.aab> <archive.xcarchive.zip>`. It checks the native configuration, plugin registration, shop assets and the packaged HTML and JavaScript against dist. Check signing and store processing separately.
 
 For device acceptance, use test accounts and authorized test placements. Check localized prices, cancellation, deferred approval, purchase, relaunch, reinstall, restore and refund. Check consent and privacy options, loss of connectivity, early video close, and a single 25-gold payout on completion. Verify the saved balance after relaunch. Keep the products inactive until a separate decision to enable them. The two AdMob app records must be linked to the correct store listings when those become available. Check AdMob readiness and the studio's privacy messaging before release.
+
+## Android 1.0 (5)
+
+Settings links to https://www.drunkyetistudio.com/privacy/forage-ahead/. Open the Island shop and tap Free preview to try Heart Elixir and Spring Elixir in play for two minutes. Reopen the shop to end the preview early. It is repeatable without billing, sign-in or an ad. Purchased benefits never stack with the preview. Temporary capacity is excluded from saves and expires on reset or loading an adventure. The iOS build 4 already in TestFlight predates these changes.
+
+Use the store build for release and the native mocks for automated testing. A completed optional video grants 25 gold to the active adventure. Verify the app on a physical test device with Google test ads and Play license testing before relying on live ad delivery or purchase confirmations.

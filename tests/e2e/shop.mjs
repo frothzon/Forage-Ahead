@@ -82,6 +82,22 @@ try {
     await page.screenshot({path:'qa-artifacts/'+os+'-shop-inactive.png'});
     assert.equal(await page.locator('[data-shop="watch"]').isEnabled(), true);
     assert.equal(await page.locator('[data-shop="restore"]').isEnabled(), true);
+    const preview = page.locator('[data-preview]');
+    if (os === 'android') {
+      const stats = () => page.evaluate(() => {
+        const {maxHp, maxEnergy} = window.__QA_API__.getStateSnapshot();
+        return [maxHp, maxEnergy, window.calls.filter(m => m === 'purchaseProduct').length];
+      });
+      const [hp, energy] = await stats();
+      await preview.tap();
+      assert.deepEqual(await stats(), [hp + 10, energy + 10, 0]);
+      await page.locator('[data-exit]').tap();
+      assert.deepEqual(await stats(), [hp + 10, energy + 10, 0]);
+      await shop.tap();
+      await preview.tap();
+      assert.deepEqual(await stats(), [hp, energy, 0]);
+      console.log('PASS Android free preview and manual stop without payment');
+    } else assert.equal(await preview.count(), 0);
     await page.evaluate(()=>window.unlisted = false);
     await tap('retry');
     await page.locator('[data-shop="forage_heart"]:enabled').waitFor();

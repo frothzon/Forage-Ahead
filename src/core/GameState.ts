@@ -570,6 +570,7 @@ export class GameState {
   }
 
   public reset(heroClass: HeroClassId): void {
+    this.endElixirPreview();
     this.heroClass = heroClass;
     this.level = 1;
     this.xp = 0;
@@ -916,6 +917,31 @@ export class GameState {
 
   // Non-consumable ownership comes from the current store account, never a save file.
   private shopUpgrades = new Set<string>();
+  private previewTimer?: ReturnType<typeof setTimeout>;
+  private previewUntil = 0;
+
+  public get previewSeconds(): number {
+    return Math.max(0, Math.ceil((this.previewUntil - Date.now()) / 1000));
+  }
+
+  // Anyone can try both effects in play. This never grants an entitlement or refills stats.
+  public previewElixirs(): void {
+    if (this.previewTimer !== undefined) return;
+    this.previewUntil = Date.now() + 120_000;
+    this.previewTimer = setTimeout(() => this.endElixirPreview(), 120_000);
+    this.emitVitals();
+  }
+
+  public endElixirPreview(): void {
+    if (this.previewTimer === undefined) return;
+    clearTimeout(this.previewTimer);
+    this.previewTimer = undefined;
+    this.previewUntil = 0;
+    this.hp = Math.min(this.hp, this.getMaxHp());
+    this.energy = Math.min(this.energy, this.getMaxEnergy());
+    this.emitVitals();
+  }
+
   public hasUpgrade(id: string): boolean { return this.shopUpgrades.has(id); }
   public setStoreUpgrades(ids: string[]): void {
     const beforeHp = this.getMaxHp();
@@ -928,7 +954,7 @@ export class GameState {
     }
   }
 
-  public getMaxHp(): number {
+  public getMaxHp(includePreview = true): number {
     let base = 60 + (this.level - 1) * 12 + this.getEquippedStats().maxHp;
     if (this.heroClass === 'Gladiator') base += 20;
     if (this.hasSkill('magic_vitality')) base += 40;
@@ -936,17 +962,17 @@ export class GameState {
     if (this.hasSkill('fam_gl_t4')) base += 25;
     if (this.hasSkill('fam_gl_t9')) base += 60;
     if (this.hasSkill('fam_gl_t12')) base = Math.round(base * 1.2);
-    return base + (this.hasUpgrade('forage_heart') ? 10 : 0);
+    return base + (this.hasUpgrade('forage_heart') || (includePreview && this.previewTimer !== undefined) ? 10 : 0);
   }
 
-  public getMaxEnergy(): number {
+  public getMaxEnergy(includePreview = true): number {
     let base = 60 + (this.level - 1) * 6 + this.getEquippedStats().maxEnergy + 8 * this.expedition.kit.canteen;
     if (this.hasSkill('foraging_magnet')) base += 40;
     if (this.hasSkill('foraging_apex_harvest')) base += 30;
     if (this.hasSkill('fam_so_t2')) base += 15;
     if (this.hasSkill('fam_so_t6')) base += 40;
     if (this.hasSkill('fam_so_t12')) base += 80;
-    return base + (this.hasUpgrade('forage_spring') ? 10 : 0);
+    return base + (this.hasUpgrade('forage_spring') || (includePreview && this.previewTimer !== undefined) ? 10 : 0);
   }
 
   public getGearLevel(itemId: string, instanceId?: string): number {
@@ -2253,8 +2279,8 @@ export class GameState {
     const data: SaveData = {
       version: 3,
       heroClass: this.heroClass,
-      hp: this.hp,
-      energy: this.energy,
+      hp: this.previewTimer === undefined ? this.hp : Math.min(this.hp, this.getMaxHp(false)),
+      energy: this.previewTimer === undefined ? this.energy : Math.min(this.energy, this.getMaxEnergy(false)),
       xp: this.xp,
       level: this.level,
       skillPoints: this.skillPoints,
@@ -2459,6 +2485,7 @@ export class GameState {
       if (!data || typeof data !== 'object' || typeof data.heroClass !== 'string') {
         return false;
       }
+      this.endElixirPreview();
       this.heroClass = data.heroClass;
       this.hp = typeof data.hp === 'number' && Number.isFinite(data.hp) ? data.hp : 100;
       this.energy = typeof data.energy === 'number' && Number.isFinite(data.energy) ? data.energy : 100;

@@ -43,6 +43,8 @@
 .shop-video button { background:#88481e; border-color:#5f300e; }
 .island-shop footer { margin-top:12px; flex-wrap:wrap; gap:6px; }
 .island-shop footer button { background:#ffeabc; color:#452e22; border-color:#925a31; }
+.island-shop footer [data-preview] { color:#fff; background:#386484; border-color:#213955; }
+.island-shop [role=status]:empty { display:none; }
 .island-shop [role=status] { flex:1 1 125px; text-align:right; font-size:13px; }
 @media(max-height:400px) {
   .island-shop header { padding-block:1px; }
