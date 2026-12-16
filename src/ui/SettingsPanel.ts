@@ -1,3 +1,4 @@
+import { Capacitor } from '@capacitor/core';
 import {
   ALL_CONTROLLER_ACTIONS,
   rebindControllerAction,
@@ -205,6 +206,18 @@ export function ensureSettingsPanelStyles(): void {
     }
     .settings-capturing-btn {
       animation: settingsCapturePulse 0.9s ease-in-out infinite;
+    }
+    .settings-privacy {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      min-height: var(--shop-tap-size, 48px);
+      margin-top: 10px;
+      color: #ffe596;
+      font-size: max(14px, calc(var(--shop-tap-size, 48px) * 0.3));
+      text-decoration: underline;
+      text-underline-offset: 3px;
+      pointer-events: auto;
     }
     .settings-footer {
       flex-shrink: 0;
@@ -462,6 +475,10 @@ export function renderSettingsPanelHtml(capturingAction: ControllerAction | null
           ${dialogueHtml}
           ${controllerHtml}
         </div>
+        ${Capacitor.isNativePlatform() ? `
+          <a class="hud-panel-inset settings-privacy" href="https://www.drunkyetistudio.com/privacy/forage-ahead/" rel="noreferrer">
+            Privacy Policy
+          </a>` : ''}
       </div>
       <div class="hud-panel-inset settings-footer">
         <span>Settings are saved automatically with your game data.</span>

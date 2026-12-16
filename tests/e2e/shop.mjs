@@ -150,6 +150,21 @@ try {
       await page.locator('[data-exit]').tap();
     }
     assert.equal(await page.locator('.island-shop').count(),0);
+    await page.locator('#hud-settings-btn').tap();
+    const policy = page.getByRole('link', { name: 'Privacy Policy' });
+    await policy.waitFor({state:'visible'});
+    const url = 'https://www.drunkyetistudio.com/privacy/forage-ahead/';
+    assert.equal(await policy.getAttribute('href'), url);
+    for (const [width,height] of [[568,320],[844,390],[1024,768]]) {
+      await page.setViewportSize({width,height});
+      await policy.scrollIntoViewIfNeeded();
+      await page.waitForFunction(() => document.querySelector('.settings-privacy')?.getBoundingClientRect().height >= 44);
+      await page.screenshot({path:'qa-artifacts/'+os+'-privacy-'+width+'.png'});
+    }
+    // Intercept the external link so the test never sends user data or leaves the game.
+    await page.route(url, route => route.fulfill({status:204}));
+    await Promise.all([page.waitForRequest(url), policy.tap()]);
+    console.log('PASS',os,'Settings privacy link');
     console.log('PASS',os,await page.evaluate(()=>window.calls));
     await page.close();
   }
